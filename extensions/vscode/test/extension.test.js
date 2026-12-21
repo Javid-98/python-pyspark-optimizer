@@ -143,7 +143,15 @@ function loadExtension(fake) {
   }
 }
 
-const settle = () => new Promise((r) => setTimeout(r, 1500));
+// Wait until the extension has published diagnostics for every uri, instead of a fixed delay:
+// starting Python on a busy CI machine (Windows especially) can take several seconds.
+async function settle(fake, uris, timeoutMs = 30000) {
+  const start = Date.now();
+  while (!uris.every((u) => fake.published.has(u))) {
+    if (Date.now() - start > timeoutMs) throw new Error(`no diagnostics for ${uris} after ${timeoutMs / 1000}s`);
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
 
 test("extension publishes diagnostics, hover and copy for a python file", async () => {
   const fake = fakeVscode();
@@ -151,7 +159,7 @@ test("extension publishes diagnostics, hover and copy for a python file", async 
   const doc = textDoc("/w/job.py", "import pyspark\nif df.count() > 0:\n    pass\n");
   fake.vscode.workspace.textDocuments.push(doc);
   ext.activate({ subscriptions: [] });
-  await settle();
+  await settle(fake, ["/w/job.py"]);
 
   const diags = fake.published.get("/w/job.py");
   assert.equal(diags.length, 1);
@@ -179,7 +187,7 @@ test("extension analyzes notebook cells together and publishes per cell", async 
   };
   fake.vscode.workspace.notebookDocuments.push(nb);
   ext.activate({ subscriptions: [] });
-  await settle();
+  await settle(fake, ["cell:1", "cell:3"]);
   assert.deepEqual(fake.published.get("cell:1"), []);
   assert.equal(fake.published.get("cell:3")[0].code, "SPK002");
   assert.equal(fake.published.has("cell:2"), false);
@@ -197,7 +205,7 @@ test("untrusted workspace ignores the workspace's python setting", async () => {
   const doc = textDoc("/w/a.py", "import pyspark\nx = df.collect()\n");
   fake.vscode.workspace.textDocuments.push(doc);
   ext.activate({ subscriptions: [] });
-  await settle();
+  await settle(fake, ["/w/a.py"]);
   // it fell back to python3/python on PATH instead of the workspace-chosen interpreter
   assert.equal(fake.published.get("/w/a.py")[0].code, "SPK001");
   ext.deactivate();
