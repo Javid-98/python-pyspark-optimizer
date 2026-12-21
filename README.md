@@ -17,7 +17,7 @@ no account, no network access, and no third-party Python packages.
 | Tool | Works in |
 |---|---|
 | [Command line (CLI)](#1-command-line-windows-macos-linux) | Windows, macOS, Linux. `.py` files and `.ipynb` notebooks |
-| [Chrome extension](#2-browser-extension-chrome-and-firefox) | Jupyter Notebook, JupyterLab, Databricks, Google Colab (tested) |
+| [Chrome extension](#2-browser-extension-chrome-and-firefox) | Jupyter (Notebook and JupyterLab), Databricks, Google Colab |
 | [Firefox extension](#2-browser-extension-chrome-and-firefox) | the same notebooks (Firefox 128+) |
 | [VS Code extension](#3-vs-code-extension) | `.py` files and Jupyter notebooks in VS Code |
 
@@ -85,7 +85,7 @@ The programs aren't code-signed yet, so the first run may be blocked:
 **Option B: pipx** (Python 3.10+). This installs the `sparkcheck` command in its own environment:
 
 ```bash
-pipx install git+https://github.com/Javid-98/python-pyspark-optimizer.git@v0.2.2
+pipx install git+https://github.com/Javid-98/python-pyspark-optimizer.git@v0.2.3
 ```
 
 If you don't have pipx: `python3 -m pip install --user pipx && python3 -m pipx ensurepath`
@@ -94,10 +94,10 @@ If you don't have pipx: `python3 -m pip install --user pipx && python3 -m pipx e
 **Option C: pip, into the current environment** (a virtualenv, or a conda or Databricks environment):
 
 ```bash
-python3 -m pip install git+https://github.com/Javid-98/python-pyspark-optimizer.git@v0.2.2
+python3 -m pip install git+https://github.com/Javid-98/python-pyspark-optimizer.git@v0.2.3
 ```
 
-On Windows, use `py -m pip ...`. On a Databricks cluster, run `%pip install git+https://github.com/Javid-98/python-pyspark-optimizer.git@v0.2.2` in a notebook
+On Windows, use `py -m pip ...`. On a Databricks cluster, run `%pip install git+https://github.com/Javid-98/python-pyspark-optimizer.git@v0.2.3` in a notebook
 cell. You can also `pip install` the `.whl` file from the release.
 
 **Use it:**
@@ -147,13 +147,13 @@ or a line number to jump there. Expand a suggestion to see the reason and the co
 
 It reads the code cells from the notebook editor on the page, skipping markdown, `%sql` and `%scala` cells. It
 analyzes them together, so a DataFrame defined in cell 1 is tracked in cell 5. The browser integration is
-currently tested and working with Jupyter Notebook, JupyterLab, Databricks and Google Colab.
+currently tested and working with Jupyter (Notebook and JupyterLab), Databricks and Google Colab.
 
 ### 3. VS Code extension
 
 1. Download `sparkcheck-<version>.vsix` from the [latest release](https://github.com/Javid-98/python-pyspark-optimizer/releases/latest).
 2. In VS Code, open the Extensions view, then the `…` menu at its top, choose **Install from VSIX…** and pick
-   the file. From a terminal you can instead run `code --install-extension sparkcheck-0.2.2.vsix`.
+   the file. From a terminal you can instead run `code --install-extension sparkcheck-0.2.3.vsix`.
 3. Open a `.py` file or notebook that uses PySpark.
 
 Findings appear as underlines in `.py` files and notebooks. Hover one for the suggestion, or use the light bulb
@@ -168,12 +168,12 @@ sparkcheck is bundled. Set `sparkcheck.pythonPath` to choose another interpreter
 # .pre-commit-config.yaml
 repos:
   - repo: https://github.com/Javid-98/python-pyspark-optimizer
-    rev: v0.2.2
+    rev: v0.2.3
     hooks:
       - id: sparkcheck
 ```
 
-In GitHub Actions or any other CI, run `pip install git+https://github.com/Javid-98/python-pyspark-optimizer.git@v0.2.2` and then `sparkcheck check . --fail-on warning`.
+In GitHub Actions or any other CI, run `pip install git+https://github.com/Javid-98/python-pyspark-optimizer.git@v0.2.3` and then `sparkcheck check . --fail-on warning`.
 
 ### Updating to a new release
 
@@ -183,8 +183,8 @@ appears on the [releases page](https://github.com/Javid-98/python-pyspark-optimi
 | Tool | How to update | Check the version |
 |---|---|---|
 | CLI binary | download the new file from the latest release and replace the old one (same name, same place); on macOS run the `xattr` step again | `sparkcheck --version` |
-| pipx | `pipx install --force git+https://github.com/Javid-98/python-pyspark-optimizer.git@v0.2.2` | `sparkcheck --version` |
-| pip | `python3 -m pip install --upgrade git+https://github.com/Javid-98/python-pyspark-optimizer.git@v0.2.2`, or the new `.whl` | `sparkcheck --version` |
+| pipx | `pipx install --force git+https://github.com/Javid-98/python-pyspark-optimizer.git@v0.2.3` | `sparkcheck --version` |
+| pip | `python3 -m pip install --upgrade git+https://github.com/Javid-98/python-pyspark-optimizer.git@v0.2.3`, or the new `.whl` | `sparkcheck --version` |
 | Chrome / Edge / Brave | unzip the new zip **over the same folder**, then click ↻ on the extension's card in `chrome://extensions` | the version on that card |
 | Firefox | remove the old temporary add-on and load the new zip (temporary add-ons are removed on restart anyway) | `about:debugging` |
 | VS Code | **Install from VSIX…** with the new `.vsix`; it replaces the old version, then reload the window | Extensions view → sparkcheck |

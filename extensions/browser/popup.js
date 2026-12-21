@@ -126,8 +126,7 @@ async function run() {
     }
     $("site").textContent = page ? page.site : "";
     if (!page || !page.cells.length) {
-      setStatus("No notebook code cells found on this page. Open a Jupyter, Databricks, Colab, Kaggle, " +
-        "Fabric/Synapse or Zeppelin notebook and try again.");
+      setStatus("No notebook code cells found on this page. Open a Jupyter, Databricks or Google Colab notebook and try again.");
       return;
     }
     setStatus(`Analyzing ${page.cells.length} cells… (the first run loads the local analyzer)`);
