@@ -17,7 +17,7 @@ no account, no network access, and no third-party Python packages.
 | Tool | Works in |
 |---|---|
 | [Command line (CLI)](#1-command-line-windows-macos-linux) | Windows, macOS, Linux. `.py` files and `.ipynb` notebooks |
-| [Chrome extension](#2-browser-extension-chrome-and-firefox) | Jupyter, JupyterLab, Databricks, Colab, Kaggle, Fabric/Synapse, Zeppelin |
+| [Chrome extension](#2-browser-extension-chrome-and-firefox) | Jupyter Notebook, JupyterLab, Databricks (tested) |
 | [Firefox extension](#2-browser-extension-chrome-and-firefox) | the same notebooks (Firefox 128+) |
 | [VS Code extension](#3-vs-code-extension) | `.py` files and Jupyter notebooks in VS Code |
 
@@ -146,8 +146,8 @@ or a line number to jump there. Expand a suggestion to see the reason and the co
 "Also show complexity hints" for Python complexity findings.
 
 It reads the code cells from the notebook editor on the page, skipping markdown, `%sql` and `%scala` cells. It
-analyzes them together, so a DataFrame defined in cell 1 is tracked in cell 5. It works in Jupyter Notebook,
-JupyterLab, Databricks, Google Colab, Kaggle, Microsoft Fabric / Azure Synapse and Zeppelin.
+analyzes them together, so a DataFrame defined in cell 1 is tracked in cell 5. The browser integration is
+currently tested and working with Jupyter Notebook, JupyterLab and Databricks.
 
 ### 3. VS Code extension
 
