@@ -29,39 +29,69 @@ examples/notebook_demo.ipynb#cell2:1:2 warning SPK003 Row-at-a-time Python UDF: 
 
 ## Setup guide
 
-You need **Python 3.10 or newer** for the CLI and the VS Code extension. Check with `python3 --version`
-(Windows: `py --version`). The browser extension needs nothing else installed.
+Everything is on the [latest release](https://github.com/Javid-98/python-pyspark-optimizer/releases/latest). Pick what you need:
+
+| You want | Download | Needs |
+|---|---|---|
+| CLI, no Python | `sparkcheck-windows-x64.exe`, `sparkcheck-macos-arm64` (Apple Silicon), `sparkcheck-macos-x64` (Intel), `sparkcheck-linux-x64` | nothing |
+| CLI with pip / pipx | `sparkcheck-<version>-py3-none-any.whl`, or install from GitHub (below) | Python 3.10+ |
+| Chrome / Edge / Brave | `sparkcheck-chrome-<version>.zip` | nothing |
+| Firefox 128+ | `sparkcheck-firefox-<version>.zip` | nothing |
+| VS Code | `sparkcheck-<version>.vsix` | Python 3.10+ |
+
+Every file is listed with its SHA-256 in `SHA256SUMS.txt` on the release. To check a download:
+`shasum -a 256 <file>` (macOS), `sha256sum <file>` (Linux) or `Get-FileHash <file>` (Windows PowerShell).
 
 ### 1. Command line (Windows, macOS, Linux)
 
-**Option A: pipx (recommended).** This installs the `sparkcheck` command in its own environment.
+**Option A: standalone program (no Python needed).**
+
+macOS (Apple Silicon; use `sparkcheck-macos-x64` on Intel Macs):
 
 ```bash
-pipx install git+https://github.com/Javid-98/python-pyspark-optimizer.git
+curl -L -o sparkcheck https://github.com/Javid-98/python-pyspark-optimizer/releases/latest/download/sparkcheck-macos-arm64
+chmod +x sparkcheck
+sudo mv sparkcheck /usr/local/bin/
+sparkcheck --help
+```
+
+Linux:
+
+```bash
+curl -L -o sparkcheck https://github.com/Javid-98/python-pyspark-optimizer/releases/latest/download/sparkcheck-linux-x64
+chmod +x sparkcheck
+mkdir -p ~/.local/bin && mv sparkcheck ~/.local/bin/    # make sure ~/.local/bin is on your PATH
+sparkcheck --help
+```
+
+Windows:
+1. Download `sparkcheck-windows-x64.exe` from the [latest release](https://github.com/Javid-98/python-pyspark-optimizer/releases/latest).
+2. Rename it to `sparkcheck.exe` and put it in a folder on your PATH, or run it from where it is.
+3. Run `sparkcheck --help` in PowerShell or Command Prompt.
+
+The programs aren't code-signed yet, so the first run may be blocked:
+- **macOS** blocks a file downloaded in a **browser**, with "cannot be opened because the developer cannot be
+  verified". Run `xattr -d com.apple.quarantine sparkcheck`, or click **Open Anyway** in System Settings →
+  Privacy & Security. Files downloaded with `curl` aren't blocked.
+- **Windows** SmartScreen says "Windows protected your PC". Click **More info**, then **Run anyway**.
+
+**Option B: pipx** (Python 3.10+). This installs the `sparkcheck` command in its own environment:
+
+```bash
+pipx install git+https://github.com/Javid-98/python-pyspark-optimizer.git@v0.1.0
 ```
 
 If you don't have pipx: `python3 -m pip install --user pipx && python3 -m pipx ensurepath`
 (Windows: `py -m pip install --user pipx` then `py -m pipx ensurepath`). Then open a new terminal.
 
-**Option B: pip, into the current environment** (a virtualenv, or a conda or Databricks environment):
+**Option C: pip, into the current environment** (a virtualenv, or a conda or Databricks environment):
 
 ```bash
-python3 -m pip install git+https://github.com/Javid-98/python-pyspark-optimizer.git
+python3 -m pip install git+https://github.com/Javid-98/python-pyspark-optimizer.git@v0.1.0
 ```
 
-On Windows, use `py -m pip install git+https://github.com/Javid-98/python-pyspark-optimizer.git`.
-
-**Option C: from a clone** (no install, or to develop):
-
-```bash
-git clone https://github.com/Javid-98/python-pyspark-optimizer.git
-cd python-pyspark-optimizer
-python3 -m pip install -e .
-```
-
-**Option D: standalone binary.** No Python is needed. Tagged releases attach `sparkcheck-linux-x64`,
-`sparkcheck-macos-arm64`, `sparkcheck-macos-x64` and `sparkcheck-windows-x64.exe`, with a `SHA256SUMS.txt`, on the
-[Releases page](https://github.com/Javid-98/python-pyspark-optimizer/releases). On macOS and Linux, run `chmod +x` on the file first.
+On Windows, use `py -m pip ...`. On a Databricks cluster, run `%pip install git+https://github.com/Javid-98/python-pyspark-optimizer.git@v0.1.0` in a notebook
+cell. You can also `pip install` the `.whl` file from the release.
 
 **Use it:**
 
@@ -75,57 +105,54 @@ sparkcheck rules                   # every rule with why / how to fix
 sparkcheck check . --format json   # machine-readable output
 ```
 
-If the `sparkcheck` command isn't found, use `python3 -m sparkcheck ...` (Windows: `py -m sparkcheck ...`).
-Colors are turned off automatically when output isn't a terminal, or when `NO_COLOR` is set. Exit code 1 means
-there are findings at or above `--fail-on` (default `warning`), which is useful in CI.
+If you installed with pip and the `sparkcheck` command isn't found, use `python3 -m sparkcheck ...`
+(Windows: `py -m sparkcheck ...`). Colors are turned off automatically when output isn't a terminal, or when
+`NO_COLOR` is set. Exit code 1 means there are findings at or above `--fail-on` (default `warning`), which is
+useful in CI.
 
 ### 2. Browser extension (Chrome and Firefox)
 
-The extension isn't in the Chrome Web Store or Firefox Add-ons yet, so you build it once from the repository
-(about a minute):
-
-```bash
-git clone https://github.com/Javid-98/python-pyspark-optimizer.git
-cd python-pyspark-optimizer
-python3 scripts/fetch_pyodide.py     # downloads the Pyodide runtime (13 MB) and checks it against SHA256SUMS
-python3 scripts/build.py browser     # creates dist/browser/chrome and dist/browser/firefox
-```
+The extension isn't in the Chrome Web Store or Firefox Add-ons yet, so you load it yourself. It takes about a
+minute.
 
 **Chrome, Edge or Brave:**
-1. Open `chrome://extensions` (Edge: `edge://extensions`).
-2. Turn on **Developer mode**.
-3. Click **Load unpacked** and choose the `dist/browser/chrome` folder.
-4. Pin the sparkcheck icon from the puzzle-piece menu.
+1. Download `sparkcheck-chrome-<version>.zip` from the [latest release](https://github.com/Javid-98/python-pyspark-optimizer/releases/latest) and **unzip it**
+   into a folder you'll keep, such as `Documents/sparkcheck-chrome`. Chrome loads the folder, not the zip.
+2. Open `chrome://extensions` (Edge: `edge://extensions`, Brave: `brave://extensions`).
+3. Turn on **Developer mode**, in the top-right corner.
+4. Click **Load unpacked** and choose the unzipped folder (the one that contains `manifest.json`).
+5. Pin sparkcheck from the puzzle-piece menu so the icon stays visible.
+
+Chrome keeps the extension across restarts. To update, unzip the new version over the same folder and click
+the ↻ button on the extension's card.
 
 **Firefox (128 or newer):**
-1. Open `about:debugging#/runtime/this-firefox`.
-2. Click **Load Temporary Add-on…** and choose `dist/browser/firefox/manifest.json`.
+1. Download `sparkcheck-firefox-<version>.zip` from the [latest release](https://github.com/Javid-98/python-pyspark-optimizer/releases/latest). You don't need to unzip it.
+2. Open `about:debugging#/runtime/this-firefox`.
+3. Click **Load Temporary Add-on…** and choose the zip file.
 
-Firefox removes temporary add-ons when it restarts. To install permanently, upload
-`dist/browser/sparkcheck-firefox-*.zip` to addons.mozilla.org for signing (it can be unlisted).
+Firefox removes temporary add-ons when it restarts. For a permanent install, the zip has to be signed by
+Mozilla: upload it as an unlisted add-on at addons.mozilla.org. It's free and usually automatic.
 
 **Use it:** open a notebook, then click the sparkcheck icon. The popup lists suggestions by cell. Click a cell
 or a line number to jump there. Expand a suggestion to see the reason and the code, then click **Copy**. Tick
 "Also show complexity hints" for Python complexity findings.
 
 It reads the code cells from the notebook editor on the page, skipping markdown, `%sql` and `%scala` cells. It
-analyzes them together, so a DataFrame defined in cell 1 is tracked in cell 5.
+analyzes them together, so a DataFrame defined in cell 1 is tracked in cell 5. It works in Jupyter Notebook,
+JupyterLab, Databricks, Google Colab, Kaggle, Microsoft Fabric / Azure Synapse and Zeppelin.
 
 ### 3. VS Code extension
 
-```bash
-git clone https://github.com/Javid-98/python-pyspark-optimizer.git
-cd python-pyspark-optimizer
-python3 scripts/build.py vscode
-code --install-extension dist/vscode/sparkcheck-0.1.0.vsix
-```
-
-If `code` isn't on your PATH, open VS Code, go to the Extensions view, open the `…` menu, choose
-**Install from VSIX…**, and pick the file.
+1. Download `sparkcheck-<version>.vsix` from the [latest release](https://github.com/Javid-98/python-pyspark-optimizer/releases/latest).
+2. In VS Code, open the Extensions view, then the `…` menu at its top, choose **Install from VSIX…** and pick
+   the file. From a terminal you can instead run `code --install-extension sparkcheck-0.1.0.vsix`.
+3. Open a `.py` file or notebook that uses PySpark.
 
 Findings appear as underlines in `.py` files and notebooks. Hover one for the suggestion, or use the light bulb
-(Ctrl+. / Cmd+.) to **copy** the suggested code. The extension uses the interpreter selected in the
-Python extension, then `python3` (or `py -3` on Windows). Set `sparkcheck.pythonPath` to choose another. See
+(Ctrl+. / Cmd+.) to **copy** the suggested code. The extension runs with your Python 3.10+: the interpreter
+selected in the Python extension, then `python3` (or `py -3` on Windows). It needs no pip install, since
+sparkcheck is bundled. Set `sparkcheck.pythonPath` to choose another interpreter. See
 [extensions/vscode/README.md](extensions/vscode/README.md) for all settings.
 
 ### 4. pre-commit / CI
@@ -134,18 +161,21 @@ Python extension, then `python3` (or `py -3` on Windows). Set `sparkcheck.python
 # .pre-commit-config.yaml
 repos:
   - repo: https://github.com/Javid-98/python-pyspark-optimizer
-    rev: main            # or a release tag
+    rev: v0.1.0
     hooks:
       - id: sparkcheck
 ```
 
-In GitHub Actions or any other CI, run `pip install git+https://github.com/Javid-98/python-pyspark-optimizer.git` and then `sparkcheck check . --fail-on warning`.
+In GitHub Actions or any other CI, run `pip install git+https://github.com/Javid-98/python-pyspark-optimizer.git@v0.1.0` and then `sparkcheck check . --fail-on warning`.
 
 ### Troubleshooting
 
 | Problem | Fix |
 |---|---|
-| `sparkcheck: command not found` | Use `python3 -m sparkcheck`, or run `pipx ensurepath` and open a new terminal |
+| `sparkcheck: command not found` | Standalone program: move it to a folder on your PATH, or run it with its full path. pip install: use `python3 -m sparkcheck`, or run `pipx ensurepath` and open a new terminal |
+| macOS: "cannot be opened because the developer cannot be verified" | `xattr -d com.apple.quarantine sparkcheck`, or **Open Anyway** in System Settings → Privacy & Security |
+| Windows: "Windows protected your PC" | Click **More info**, then **Run anyway** (the program isn't code-signed yet) |
+| Chrome: "Manifest file is missing or unreadable" | Unzip first, then choose the folder that contains `manifest.json` |
 | Windows shows `?` instead of symbols | Harmless: the console has no UTF-8. Use Windows Terminal, or `set PYTHONUTF8=1` |
 | Browser popup: "No notebook code cells found" | Wait for the notebook to finish loading, then click ↻. If it still happens on a notebook site, please open an issue with the site name |
 | Browser popup: "can't read this page" | Browsers block extensions on their own pages (`chrome://`, the extension stores) |
@@ -268,10 +298,18 @@ suppress the ones that don't apply.
 ## Development
 
 ```bash
+git clone https://github.com/Javid-98/python-pyspark-optimizer.git
+cd python-pyspark-optimizer
+python -m pip install -e ".[dev]"
 python -m pytest                                   # analyzer, CLI, API (Spark tests skip without pyspark)
 node --test extensions/vscode/test/extension.test.js
-python scripts/build.py all
+
+python scripts/fetch_pyodide.py                    # once: Pyodide runtime (13 MB), checked against SHA256SUMS
+python scripts/build.py all                        # dist/browser/{chrome,firefox} + zips, dist/vscode/*.vsix
 ```
+
+To try a local change in the browser, load `dist/browser/chrome` with **Load unpacked**, or
+`dist/browser/firefox/manifest.json` with **Load Temporary Add-on**.
 
 CI (`.github/workflows/ci.yml`) runs the tests on Windows, macOS and Linux with Python 3.10–3.14, plus the
 Spark equivalence tests on a real Spark. Tagging `v*` runs `release.yml`, which builds the wheel,
