@@ -13,7 +13,7 @@ jobs:
         include:
           - { os: ubuntu-latest, name: sparkcheck-linux-x64 }
           - { os: macos-latest, name: sparkcheck-macos-arm64 }
-          - { os: macos-13, name: sparkcheck-macos-x64 }
+          - { os: macos-15-intel, name: sparkcheck-macos-x64 }
           - { os: windows-latest, name: sparkcheck-windows-x64.exe }
     runs-on: ${{ matrix.os }}
     steps:
