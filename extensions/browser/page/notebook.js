@@ -32,7 +32,26 @@
     return lines.map((l) => l.textContent.replace(/\u00a0/g, " ")).join("\n");
   }
 
+  function kaggleEditors() {
+    // Kaggle virtualizes its notebook DOM, so DOM-only discovery misses cells that
+    // are currently offscreen. Its JupyterLab app exposes the complete cell models.
+    const widgets = window.jupyterapp?.shell?.currentWidget?.content?.widgets;
+    if (!Array.isArray(widgets) || !widgets.length) return null;
+    const cells = [];
+    for (const widget of widgets) {
+      const model = widget?.model;
+      const getSource = model?.sharedModel?.getSource;
+      if (model?.type !== "code" || typeof getSource !== "function") continue;
+      const node = widget.node;
+      if (!node) continue;
+      cells.push({ el: node, kind: "codemirror6", text: () => getSource.call(model.sharedModel) });
+    }
+    return cells.length ? cells : null;
+  }
+
   function editors() {
+    const kaggle = /kaggle\.com$/.test(location.hostname) ? kaggleEditors() : null;
+    if (kaggle) return kaggle;
     const found = [];
     const add = (el, kind, text) => {
       if (!el || !visible(el) || found.some((f) => f.el === el || f.el.contains(el) || el.contains(f.el))) return;
