@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -6,6 +7,11 @@ from pathlib import Path
 from sparkcheck.api import analyze_cells, analyze_source, handle
 
 SRC = str(Path(__file__).parent.parent / "src")
+
+
+def env(**extra):
+    # Keep the inherited environment: on Windows, Python 3.10 and older can't start without SYSTEMROOT.
+    return {**os.environ, "PYTHONPATH": SRC, **extra}
 
 
 def test_cells_are_analyzed_together_and_mapped_back():
@@ -41,13 +47,13 @@ def test_ipynb_text_and_options():
 def test_process_protocol_round_trip():
     req = json.dumps({"source": "import pyspark\nx = df.toPandas()  # Bakı\n", "path": "j.py"}).encode()
     proc = subprocess.run([sys.executable, "-m", "sparkcheck.api"], input=req, capture_output=True,
-                          env={"PYTHONPATH": SRC, "PYTHONIOENCODING": "cp1252"}, check=True)
+                          env=env(PYTHONIOENCODING="cp1252"), check=True)
     assert json.loads(proc.stdout)["findings"][0]["rule"] == "SPK002"
 
 
 def test_errors_are_reported_as_json():
     proc = subprocess.run([sys.executable, "-m", "sparkcheck.api"], input=b"not json", capture_output=True,
-                          env={"PYTHONPATH": SRC})
+                          env=env())
     assert proc.returncode == 1 and "error" in json.loads(proc.stdout)
 
 
