@@ -148,6 +148,7 @@ function loadExtension(fake) {
 async function settle(fake, uris, timeoutMs = 30000) {
   const start = Date.now();
   while (!uris.every((u) => fake.published.has(u))) {
+    if (fake.vscode.lastWarning) throw new Error(`extension warned: ${fake.vscode.lastWarning}`);
     if (Date.now() - start > timeoutMs) throw new Error(`no diagnostics for ${uris} after ${timeoutMs / 1000}s`);
     await new Promise((r) => setTimeout(r, 50));
   }
