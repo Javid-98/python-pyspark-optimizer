@@ -1,0 +1,86 @@
+{
+  "name": "sparkcheck",
+  "displayName": "sparkcheck \u2013 PySpark suggestions",
+  "description": "Finds slow PySpark patterns and complex Python in files and notebooks, with suggestions built from your code. Runs locally with your Python; nothing is uploaded.",
+  "version": "0.1.0",
+  "publisher": "sparkcheck",
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": [
+    "Linters",
+    "Data Science",
+    "Notebooks"
+  ],
+  "keywords": [
+    "pyspark",
+    "spark",
+    "databricks",
+    "performance",
+    "complexity",
+    "notebook"
+  ],
+  "main": "./extension.js",
+  "activationEvents": [
+    "onLanguage:python",
+    "onNotebook:jupyter-notebook"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "In untrusted workspaces sparkcheck only runs if a Python interpreter is set in user settings, never one chosen by the workspace."
+    },
+    "virtualWorkspaces": false
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "sparkcheck.analyze",
+        "title": "Check current file or notebook",
+        "category": "sparkcheck"
+      },
+      {
+        "command": "sparkcheck.clear",
+        "title": "Clear suggestions",
+        "category": "sparkcheck"
+      }
+    ],
+    "configuration": {
+      "title": "sparkcheck",
+      "properties": {
+        "sparkcheck.pythonPath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine-overridable",
+          "description": "Python 3.9+ used to run sparkcheck. Empty: use the interpreter selected in the Python extension, else `python3` (`py -3` on Windows)."
+        },
+        "sparkcheck.complexity": {
+          "type": "boolean",
+          "default": true,
+          "description": "Also show complexity and Big-O hints."
+        },
+        "sparkcheck.sparkRulesEverywhere": {
+          "type": "boolean",
+          "default": false,
+          "description": "Apply PySpark rules to every Python file, not only files that import pyspark or use `spark`."
+        },
+        "sparkcheck.runOn": {
+          "type": "string",
+          "enum": [
+            "type",
+            "save"
+          ],
+          "default": "type",
+          "description": "Check while typing (debounced) or only on save."
+        }
+      }
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Javid-98/python-pyspark-optimizer.git"
+  },
+  "homepage": "https://github.com/Javid-98/python-pyspark-optimizer#readme",
+  "license": "MIT",
+  "icon": "images/icon.png"
+}

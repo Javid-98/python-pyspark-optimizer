@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "sparkcheck – PySpark suggestions for notebooks",
+  "short_name": "sparkcheck",
+  "version": "0.1.0",
+  "description": "Finds slow PySpark patterns in Jupyter, Databricks, Colab, Kaggle and other notebooks, and suggests faster code. Runs locally; nothing is uploaded.",
+  "permissions": ["activeTab", "scripting"],
+  "action": {
+    "default_title": "Check this notebook with sparkcheck",
+    "default_popup": "popup.html",
+    "default_icon": { "16": "icons/icon-16.png", "32": "icons/icon-32.png", "48": "icons/icon-48.png", "128": "icons/icon-128.png" }
+  },
+  "icons": { "16": "icons/icon-16.png", "32": "icons/icon-32.png", "48": "icons/icon-48.png", "128": "icons/icon-128.png" },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'; connect-src 'self'; default-src 'self'; style-src 'self'"
+  }
+}

@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+build/
+
+# build output (created by scripts/build.py and python -m build)
+dist/
+
+# Pyodide runtime: downloaded by scripts/fetch_pyodide.py; only its checksums are committed
+vendor/pyodide/*
+!vendor/pyodide/SHA256SUMS
+!vendor/pyodide/VERSION
+
+# editors / OS
+.DS_Store
+.idea/
+.vscode/
+node_modules/

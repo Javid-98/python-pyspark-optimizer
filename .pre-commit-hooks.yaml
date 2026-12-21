@@ -1,0 +1,5 @@
+- id: sparkcheck
+  name: sparkcheck (PySpark anti-patterns + complexity)
+  entry: sparkcheck check --no-table
+  language: python
+  types_or: [python, jupyter]

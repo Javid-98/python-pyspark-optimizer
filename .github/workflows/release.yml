@@ -1,0 +1,71 @@
+name: release
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  binaries:
+    strategy:
+      matrix:
+        include:
+          - { os: ubuntu-latest, name: sparkcheck-linux-x64 }
+          - { os: macos-latest, name: sparkcheck-macos-arm64 }
+          - { os: macos-13, name: sparkcheck-macos-x64 }
+          - { os: windows-latest, name: sparkcheck-windows-x64.exe }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install pyinstaller .
+      - run: pyinstaller --onefile --name sparkcheck --paths src scripts/pyinstaller_entry.py
+      - name: Smoke test the binary
+        shell: bash
+        run: ./dist/sparkcheck* check examples --fail-on never
+      - name: Rename
+        shell: bash
+        run: mv dist/sparkcheck* "dist/${{ matrix.name }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: dist/${{ matrix.name }}
+
+  packages:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install build
+      - run: python -m build              # wheel + sdist in dist/
+      - run: python scripts/fetch_pyodide.py && python scripts/fetch_pyodide.py --verify
+      - run: python scripts/build.py all
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages
+          path: |
+            dist/*.whl
+            dist/*.tar.gz
+            dist/browser/*.zip
+            dist/vscode/*.vsix
+
+  release:
+    needs: [binaries, packages]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Checksums
+        run: cd out && find . -type f -exec sha256sum {} + > SHA256SUMS.txt
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: out/**

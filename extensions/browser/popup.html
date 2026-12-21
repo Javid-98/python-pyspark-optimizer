@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>sparkcheck</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <img src="icons/icon-32.png" alt="" width="20" height="20">
+    <h1>sparkcheck</h1>
+    <span id="site" class="muted"></span>
+    <button id="rerun" title="Check again" aria-label="Check again">↻</button>
+  </header>
+
+  <label class="option">
+    <input type="checkbox" id="complexity"> Also show complexity hints
+  </label>
+
+  <p id="status" class="status" role="status">Starting…</p>
+  <p id="summary" class="summary" hidden></p>
+  <main id="results"></main>
+
+  <footer>Runs entirely in your browser. Your code never leaves this page.</footer>
+
+  <script src="pyodide/pyodide.js"></script>
+  <script src="analyzer.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>
