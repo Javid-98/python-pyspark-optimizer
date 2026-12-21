@@ -29,7 +29,7 @@ examples/notebook_demo.ipynb#cell2:1:2 warning SPK003 Row-at-a-time Python UDF: 
 
 ## Setup guide
 
-You need **Python 3.9 or newer** for the CLI and the VS Code extension. Check with `python3 --version`
+You need **Python 3.10 or newer** for the CLI and the VS Code extension. Check with `python3 --version`
 (Windows: `py --version`). The browser extension needs nothing else installed.
 
 ### 1. Command line (Windows, macOS, Linux)
@@ -149,7 +149,7 @@ In GitHub Actions or any other CI, run `pip install git+https://github.com/Javid
 | Windows shows `?` instead of symbols | Harmless: the console has no UTF-8. Use Windows Terminal, or `set PYTHONUTF8=1` |
 | Browser popup: "No notebook code cells found" | Wait for the notebook to finish loading, then click ↻. If it still happens on a notebook site, please open an issue with the site name |
 | Browser popup: "can't read this page" | Browsers block extensions on their own pages (`chrome://`, the extension stores) |
-| VS Code: "sparkcheck could not run" | Set `sparkcheck.pythonPath` to a Python 3.9+ interpreter |
+| VS Code: "sparkcheck could not run" | Set `sparkcheck.pythonPath` to a Python 3.10+ interpreter |
 | A finding doesn't apply | Add `# sparkcheck: ignore[SPK001]` at the end of the line, or `--ignore SPK001` |
 
 ---
@@ -273,7 +273,7 @@ node --test extensions/vscode/test/extension.test.js
 python scripts/build.py all
 ```
 
-CI (`.github/workflows/ci.yml`) runs the tests on Windows, macOS and Linux with Python 3.9–3.13, plus the
+CI (`.github/workflows/ci.yml`) runs the tests on Windows, macOS and Linux with Python 3.10–3.14, plus the
 Spark equivalence tests on a real Spark. Tagging `v*` runs `release.yml`, which builds the wheel,
 standalone binaries for each OS (PyInstaller), the browser zips and the `.vsix`.
 

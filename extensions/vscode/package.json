@@ -52,7 +52,7 @@
           "type": "string",
           "default": "",
           "scope": "machine-overridable",
-          "description": "Python 3.9+ used to run sparkcheck. Empty: use the interpreter selected in the Python extension, else `python3` (`py -3` on Windows)."
+          "description": "Python 3.10+ used to run sparkcheck. Empty: use the interpreter selected in the Python extension, else `python3` (`py -3` on Windows)."
         },
         "sparkcheck.complexity": {
           "type": "boolean",

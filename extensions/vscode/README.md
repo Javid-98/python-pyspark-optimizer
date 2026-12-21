@@ -12,7 +12,7 @@ The light bulb offers **Copy suggestion**. sparkcheck never edits your code.
 
 ## Runs locally
 
-- The analyzer is bundled in the extension and runs with **your** Python 3.9+. There is no server,
+- The analyzer is bundled in the extension and runs with **your** Python 3.10+. There is no server,
   no telemetry, and no network access.
 - Python starts in isolated mode (`-I`), so files in your workspace can't replace the standard library.
 - In untrusted workspaces, sparkcheck only uses an interpreter from your *user* settings. It never

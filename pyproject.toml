@@ -7,7 +7,7 @@ name = "sparkcheck"
 version = "0.1.0"
 description = "Static analyzer for PySpark anti-patterns and Python code complexity (with Big-O hints)."
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 license = { text = "MIT" }
 dependencies = []
 keywords = ["pyspark", "spark", "linter", "complexity", "performance", "static-analysis"]
