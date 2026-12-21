@@ -1,0 +1,87 @@
+# Upload a release's VS Code and browser packages to the extension stores.
+#
+# Runs after the "release" workflow succeeds for a tag, or by hand (Actions -> publish -> Run workflow).
+# Each store is skipped unless its secrets are set (Settings -> Secrets and variables -> Actions):
+#   VS Code Marketplace : VSCE_PAT
+#   Open VSX            : OVSX_PAT
+#   Firefox Add-ons     : AMO_JWT_ISSUER, AMO_JWT_SECRET
+#   Chrome Web Store    : CHROME_EXTENSION_ID, CHROME_CLIENT_ID, CHROME_CLIENT_SECRET, CHROME_REFRESH_TOKEN
+# The first Chrome and Firefox submission must be made by hand in the store dashboards (see PUBLISHING.md);
+# this workflow then uploads every later version.
+name: publish
+on:
+  workflow_run:
+    workflows: [release]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish, e.g. v0.2.1"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && startsWith(github.event.workflow_run.head_branch, 'v'))
+    runs-on: ubuntu-latest
+    environment: stores   # optional: add required reviewers to this environment to approve each publish
+    env:
+      TAG: ${{ github.event.inputs.tag || github.event.workflow_run.head_branch }}
+      GH_TOKEN: ${{ github.token }}
+      VSCE_PAT: ${{ secrets.VSCE_PAT }}
+      OVSX_PAT: ${{ secrets.OVSX_PAT }}
+      AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+      AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+      CHROME_EXTENSION_ID: ${{ secrets.CHROME_EXTENSION_ID }}
+      CHROME_CLIENT_ID: ${{ secrets.CHROME_CLIENT_ID }}
+      CHROME_CLIENT_SECRET: ${{ secrets.CHROME_CLIENT_SECRET }}
+      CHROME_REFRESH_TOKEN: ${{ secrets.CHROME_REFRESH_TOKEN }}
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Download the release packages
+        run: |
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --pattern '*.vsix' --pattern 'sparkcheck-chrome-*.zip' --pattern 'sparkcheck-firefox-*.zip' \
+            --pattern SHA256SUMS.txt
+          # SHA256SUMS.txt lists paths like ./vscode/x.vsix; the downloads are flat, so keep only the file name
+          sed -E 's#  \./(.*/)?#  #' SHA256SUMS.txt | grep -E '\.(vsix|zip)$' | sha256sum --check
+          ls -l
+
+      - name: VS Code Marketplace
+        if: env.VSCE_PAT != ''
+        run: npx --yes @vscode/vsce@3 publish --packagePath sparkcheck-*.vsix --pat "$VSCE_PAT"
+
+      - name: Open VSX (Cursor, VSCodium, Gitpod)
+        if: env.OVSX_PAT != ''
+        run: npx --yes ovsx@0.10 publish sparkcheck-*.vsix --pat "$OVSX_PAT"
+
+      - name: Firefox Add-ons
+        if: env.AMO_JWT_ISSUER != '' && env.AMO_JWT_SECRET != ''
+        run: |
+          mkdir firefox && unzip -q sparkcheck-firefox-*.zip -d firefox
+          npx --yes web-ext@8 sign --source-dir firefox --channel listed \
+            --api-key "$AMO_JWT_ISSUER" --api-secret "$AMO_JWT_SECRET" \
+            --approval-timeout 0
+
+      - name: Chrome Web Store
+        if: env.CHROME_EXTENSION_ID != '' && env.CHROME_REFRESH_TOKEN != ''
+        run: |
+          npx --yes chrome-webstore-upload-cli@3 upload --source sparkcheck-chrome-*.zip --auto-publish \
+            --extension-id "$CHROME_EXTENSION_ID" --client-id "$CHROME_CLIENT_ID" \
+            --client-secret "$CHROME_CLIENT_SECRET" --refresh-token "$CHROME_REFRESH_TOKEN"
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### Published $TAG"
+            [ -n "$VSCE_PAT" ] && echo "- VS Code Marketplace" || echo "- VS Code Marketplace: skipped (no VSCE_PAT)"
+            [ -n "$OVSX_PAT" ] && echo "- Open VSX" || echo "- Open VSX: skipped (no OVSX_PAT)"
+            [ -n "$AMO_JWT_ISSUER" ] && echo "- Firefox Add-ons (submitted for review)" || echo "- Firefox: skipped (no AMO keys)"
+            [ -n "$CHROME_REFRESH_TOKEN" ] && echo "- Chrome Web Store (submitted for review)" || echo "- Chrome: skipped (no Chrome keys)"
+          } >> "$GITHUB_STEP_SUMMARY"

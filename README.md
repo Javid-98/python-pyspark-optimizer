@@ -311,6 +311,8 @@ All limits are configurable (`--max-cognitive` etc.). Grades A–F come from cog
 
 ## Privacy: everything runs locally
 
+Full policy: [PRIVACY.md](PRIVACY.md).
+
 sparkcheck gives **suggestions only**. It never edits your files or notebooks.
 
 - **CLI**: no network code at all. Python standard library only.
@@ -334,6 +336,9 @@ DataFrame. Big-O is an estimate in terms of the size of what is looped over. Tre
 suppress the ones that don't apply.
 
 ## Development
+
+Publishing to the VS Code Marketplace, Open VSX, the Chrome Web Store and Firefox Add-ons: see
+[PUBLISHING.md](PUBLISHING.md).
 
 ```bash
 git clone https://github.com/Javid-98/python-pyspark-optimizer.git
