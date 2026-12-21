@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "sparkcheck – PySpark suggestions for notebooks",
   "short_name": "sparkcheck",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Finds slow PySpark patterns in Jupyter, Databricks, Colab, Kaggle and other notebooks, and suggests faster code. Runs locally; nothing is uploaded.",
   "permissions": ["activeTab", "scripting"],
   "action": {

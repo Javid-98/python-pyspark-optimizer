@@ -215,3 +215,119 @@ def test_example_file_hits_every_spark_rule():
     found = {f.rule for f in analyze_file(str(path), SPARK_ONLY).findings}
     expected = {f"SPK{n:03d}" for n in range(1, 21)}
     assert expected <= found, f"missing: {sorted(expected - found)}"
+
+
+# ------------------------------------------------------------------------------------------
+# Techniques from High Performance Spark (SPK021-SPK026)
+# ------------------------------------------------------------------------------------------
+
+PRACTICE = {"SPK021", "SPK022", "SPK023", "SPK024", "SPK025", "SPK026"}
+
+
+def practice(src):
+    return [r for r in rules(src) if r in PRACTICE]
+
+
+@pytest.mark.parametrize("src, code", [
+    ("r = a.join(b, a.ts >= b.start)", "SPK021"),
+    ("r = a.join(b, (a.ts >= b.s) & (a.ts < b.e), 'left')", "SPK021"),
+    ("r = a.join(b, my_udf(a.x, b.y))", "SPK021"),
+    ("r = a.join(b, a.name.contains(b.word))", "SPK021"),
+    ("r = a.join(b, on=F.levenshtein(a.n, b.n) < 3)", "SPK021"),
+    ("r = a.join(b, 'id').groupBy('id').agg(F.sum('x'))", "SPK022"),
+    ("r = a.join(b, ['id', 'day'], 'left').groupBy('day', 'id').agg(F.max('x'))", "SPK022"),
+    ("def f(it):\n    return [x * 2 for x in it]\nr = rdd.mapPartitions(f)", "SPK023"),
+    ("def f(it):\n    rows = list(it)\n    return iter(rows)\nr = rdd.mapPartitions(f)", "SPK023"),
+    ("def f(it):\n    out = []\n    for x in it:\n        out.append(x)\n    return out\nr = rdd.mapPartitions(f)", "SPK023"),
+    ("def f(batches):\n    return [pd.concat(list(batches))]\nr = df.mapInPandas(f, df.schema)", "SPK023"),
+    ("@udf('double')\ndef s(x):\n    m = joblib.load('m.pkl')\n    return m.predict(x)", "SPK024"),
+    ("@pandas_udf('double')\ndef s(x: pd.Series) -> pd.Series:\n    m = mlflow.pyfunc.load_model('u')\n    return x", "SPK024"),
+    ("def save(r):\n    c = psycopg2.connect('db')\n    c.close()\ndf.rdd.foreach(save)", "SPK024"),
+    ("r = df.rdd.map(lambda r: requests.get(r.url).text)", "SPK024"),
+    ("f = udf(lambda x: boto3.client('s3').head_object(Bucket='b', Key=x))", "SPK024"),
+    ("r = pairs.aggregateByKey([], lambda a, v: a + [v], lambda a, b: a + b)", "SPK025"),
+    ("r = pairs.combineByKey(lambda v: [v], lambda a, v: a + [v], lambda a, b: a + b)", "SPK025"),
+    ("r = pairs.foldByKey([], lambda a, b: a + b)", "SPK025"),
+    ("r = rdd.map(lambda x: (x.k, [x.v])).reduceByKey(lambda a, b: a + b)", "SPK025"),
+    ("r = spark.sql(f\"SELECT * FROM t WHERE id = {i}\")", "SPK026"),
+    ("r = spark.sql(\"SELECT * FROM t WHERE id = {}\".format(i))", "SPK026"),
+    ("r = spark.sql(\"SELECT * FROM t WHERE id = %s\" % i)", "SPK026"),
+    ("r = spark.sql(\"SELECT * FROM \" + table)", "SPK026"),
+])
+def test_practice_rules_fire(src, code):
+    assert code in practice(src)
+
+
+@pytest.mark.parametrize("src", [
+    "r = a.join(b, a.id == b.id)",
+    "r = a.join(b, (a.id == b.id) & (a.ts >= b.start))",
+    "r = a.join(b, a.id.eqNullSafe(b.id))",
+    "r = a.join(b, 'id')",
+    "r = a.join(b, ['id', 'day'], 'left')",
+    "r = a.join(b, cond)",
+    "r = a.join(b, 'id').groupBy('country').agg(F.sum('x'))",
+    "r = a.groupBy('id').agg(F.sum('x')).join(b, 'id')",
+    "def f(it):\n    for x in it:\n        yield x * 2\nr = rdd.mapPartitions(f)",
+    "def f(it):\n    return (x * 2 for x in it)\nr = rdd.mapPartitions(f)",
+    "def f(batches):\n    for b in batches:\n        yield b[b.x > 0]\nr = df.mapInPandas(f, df.schema)",
+    "def f(rows):\n    c = psycopg2.connect('db')\n    for r in rows:\n        pass\ndf.rdd.foreachPartition(f)",
+    "@pandas_udf('double')\ndef s(it: Iterator[pd.Series]) -> Iterator[pd.Series]:\n    m = joblib.load('m')\n"
+    "    for x in it:\n        yield x",
+    "@udf('string')\ndef up(x):\n    return x.upper()",
+    "r = pairs.reduceByKey(lambda a, b: a + b)",
+    "r = pairs.aggregateByKey(0, lambda a, v: a + v, lambda a, b: a + b)",
+    "r = spark.sql('SELECT * FROM t WHERE id = :id', args={'id': i})",
+    "r = spark.sql('SELECT 1')",
+    "r = db.sql(f\"SELECT {x}\")",
+])
+def test_practice_rules_quiet(src):
+    assert practice(src) == []
+
+
+@pytest.mark.parametrize("query, expected", [
+    ("f\"SELECT * FROM users WHERE country = '{country}'\"",
+     "spark.sql(\"SELECT * FROM users WHERE country = :country\", args={\"country\": country})"),
+    ("f\"SELECT * FROM {table} WHERE id = {user.id} AND d >= '{start}'\"",
+     "spark.sql(\"SELECT * FROM IDENTIFIER(:table) WHERE id = :id AND d >= :start\", "
+     "args={\"table\": table, \"id\": user.id, \"start\": start})"),
+    ("f\"SELECT * FROM t WHERE a = {x} OR b = {x} LIMIT {n}\"",
+     "spark.sql(\"SELECT * FROM t WHERE a = :x OR b = :x LIMIT :n\", args={\"x\": x, \"n\": n})"),
+])
+def test_sql_parameter_rewrite(query, expected):
+    from sparkcheck.analyzer import analyze_text
+    f = next(f for f in analyze_text(HEADER + f"r = spark.sql({query})\n", opts=SPARK_ONLY).findings
+             if f.rule == "SPK026")
+    assert f.diff.splitlines()[1].replace("'", '"') == "+r = " + expected   # quotes follow the file
+
+
+@pytest.mark.parametrize("query", [
+    "f\"SELECT * FROM t WHERE name LIKE '%{x}%'\"",     # part of a bigger literal
+    "f\"SELECT {cols} FROM t\"",                        # a column list
+    "f\"SELECT * FROM t WHERE x = {v:.2f}\"",           # format spec
+])
+def test_sql_without_safe_rewrite_gets_advice_only(query):
+    from sparkcheck.analyzer import analyze_text
+    f = next(f for f in analyze_text(HEADER + f"r = spark.sql({query})\n", opts=SPARK_ONLY).findings
+             if f.rule == "SPK026")
+    assert not f.edits and "IDENTIFIER(:table)" in f.code
+
+
+def test_list_comprehension_partition_becomes_generator():
+    from sparkcheck.analyzer import analyze_text
+    src = "def f(it):\n    return [x * 2 for x in it]\nr = rdd.mapPartitions(f)\n"
+    f = next(f for f in analyze_text(HEADER + src, opts=SPARK_ONLY).findings if f.rule == "SPK023")
+    assert "+    return (x * 2 for x in it)" in f.diff
+
+
+def test_book_examples_hit_each_new_rule_once_per_slow_block():
+    from pathlib import Path
+    from sparkcheck.analyzer import analyze_file
+
+    path = Path(__file__).parent.parent / "examples" / "high_performance_spark.py"
+    found = [(f.rule, f.line) for f in analyze_file(str(path), SPARK_ONLY).findings]
+    by_rule = {}
+    for rule, line in found:
+        by_rule.setdefault(rule, []).append(line)
+    for rule, count in {"SPK021": 1, "SPK022": 1, "SPK023": 1, "SPK024": 2, "SPK025": 1, "SPK026": 1,
+                        "SPK015": 1}.items():
+        assert len(by_rule.get(rule, [])) == count, (rule, by_rule.get(rule))

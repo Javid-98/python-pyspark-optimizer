@@ -5,6 +5,9 @@ sparkcheck reads your PySpark code and suggests faster, safer versions. It catch
 - slow patterns: Python UDFs, `count()` used as an emptiness test, `withColumn` in loops;
 - **out-of-memory (OOM) risks**: `collect()`, `toPandas()`, unbounded `collect_list`, broadcasting collected
   data, DataFrames grown in loops, risky memory settings;
+- **techniques from *High Performance Spark* (2nd ed.)**: joins without an equality key, aggregating after a
+  join instead of before, partitions loaded into memory, connections or models created per record, "reductions"
+  that build lists, SQL built with f-strings ([examples](examples/high_performance_spark.py));
 - complex or accidentally slow Python: cyclomatic and cognitive complexity, estimated Big-O, git hotspots.
 
 Each suggestion uses your own variable and column names. sparkcheck **only suggests**: it never changes your
@@ -24,6 +27,10 @@ examples/notebook_demo.ipynb#cell2:1:2 warning SPK003 Row-at-a-time Python UDF: 
   -orders = orders.withColumn("country", clean("country"))
   +orders = orders.withColumn("country", F.when(F.col("country").isNotNull() & ...
 ```
+
+> **New version? Download it again.** sparkcheck never updates itself and never connects to the internet, so
+> a new release reaches you only when you install it. Watch the repository (**Watch → Custom → Releases**) to be
+> told about new versions, then follow [Updating to a new release](#updating-to-a-new-release).
 
 ---
 
@@ -78,7 +85,7 @@ The programs aren't code-signed yet, so the first run may be blocked:
 **Option B: pipx** (Python 3.10+). This installs the `sparkcheck` command in its own environment:
 
 ```bash
-pipx install git+https://github.com/Javid-98/python-pyspark-optimizer.git@v0.1.0
+pipx install git+https://github.com/Javid-98/python-pyspark-optimizer.git@v0.2.0
 ```
 
 If you don't have pipx: `python3 -m pip install --user pipx && python3 -m pipx ensurepath`
@@ -87,10 +94,10 @@ If you don't have pipx: `python3 -m pip install --user pipx && python3 -m pipx e
 **Option C: pip, into the current environment** (a virtualenv, or a conda or Databricks environment):
 
 ```bash
-python3 -m pip install git+https://github.com/Javid-98/python-pyspark-optimizer.git@v0.1.0
+python3 -m pip install git+https://github.com/Javid-98/python-pyspark-optimizer.git@v0.2.0
 ```
 
-On Windows, use `py -m pip ...`. On a Databricks cluster, run `%pip install git+https://github.com/Javid-98/python-pyspark-optimizer.git@v0.1.0` in a notebook
+On Windows, use `py -m pip ...`. On a Databricks cluster, run `%pip install git+https://github.com/Javid-98/python-pyspark-optimizer.git@v0.2.0` in a notebook
 cell. You can also `pip install` the `.whl` file from the release.
 
 **Use it:**
@@ -146,7 +153,7 @@ JupyterLab, Databricks, Google Colab, Kaggle, Microsoft Fabric / Azure Synapse a
 
 1. Download `sparkcheck-<version>.vsix` from the [latest release](https://github.com/Javid-98/python-pyspark-optimizer/releases/latest).
 2. In VS Code, open the Extensions view, then the `…` menu at its top, choose **Install from VSIX…** and pick
-   the file. From a terminal you can instead run `code --install-extension sparkcheck-0.1.0.vsix`.
+   the file. From a terminal you can instead run `code --install-extension sparkcheck-0.2.0.vsix`.
 3. Open a `.py` file or notebook that uses PySpark.
 
 Findings appear as underlines in `.py` files and notebooks. Hover one for the suggestion, or use the light bulb
@@ -161,12 +168,30 @@ sparkcheck is bundled. Set `sparkcheck.pythonPath` to choose another interpreter
 # .pre-commit-config.yaml
 repos:
   - repo: https://github.com/Javid-98/python-pyspark-optimizer
-    rev: v0.1.0
+    rev: v0.2.0
     hooks:
       - id: sparkcheck
 ```
 
-In GitHub Actions or any other CI, run `pip install git+https://github.com/Javid-98/python-pyspark-optimizer.git@v0.1.0` and then `sparkcheck check . --fail-on warning`.
+In GitHub Actions or any other CI, run `pip install git+https://github.com/Javid-98/python-pyspark-optimizer.git@v0.2.0` and then `sparkcheck check . --fail-on warning`.
+
+### Updating to a new release
+
+Nothing updates on its own: sparkcheck has no update check and makes no network calls. When a new version
+appears on the [releases page](https://github.com/Javid-98/python-pyspark-optimizer/releases), install it again:
+
+| Tool | How to update | Check the version |
+|---|---|---|
+| CLI binary | download the new file from the latest release and replace the old one (same name, same place); on macOS run the `xattr` step again | `sparkcheck --version` |
+| pipx | `pipx install --force git+https://github.com/Javid-98/python-pyspark-optimizer.git@v0.2.0` | `sparkcheck --version` |
+| pip | `python3 -m pip install --upgrade git+https://github.com/Javid-98/python-pyspark-optimizer.git@v0.2.0`, or the new `.whl` | `sparkcheck --version` |
+| Chrome / Edge / Brave | unzip the new zip **over the same folder**, then click ↻ on the extension's card in `chrome://extensions` | the version on that card |
+| Firefox | remove the old temporary add-on and load the new zip (temporary add-ons are removed on restart anyway) | `about:debugging` |
+| VS Code | **Install from VSIX…** with the new `.vsix`; it replaces the old version, then reload the window | Extensions view → sparkcheck |
+| pre-commit | `pre-commit autoupdate`, or change `rev:` to the new tag | `.pre-commit-config.yaml` |
+
+Each release lists what changed. New rules can show new suggestions on code that had none before; use
+`--ignore` or `# sparkcheck: ignore[CODE]` (see [Controls](#controls)) for any you don't want.
 
 ### Troubleshooting
 
@@ -218,6 +243,19 @@ and Python worker crashes:
 | SPK018 | risky settings: `spark.driver.maxResultSize=0`; broadcast threshold over 1 GB; adaptive execution / skew join off; Arrow batch size over 100k; ≤ 8 shuffle partitions; `spark.conf.set("spark.executor.memory", ...)` and other settings that can't be changed at runtime | a safe value, or where to set it instead |
 | SPK019 | `groupBy().applyInPandas()` / grouped `apply`: each whole group sits in one Python worker | a query that lists your biggest groups first, plus the memory settings that apply |
 | SPK020 | `persist(StorageLevel.MEMORY_ONLY)` | `MEMORY_AND_DISK` |
+
+**Techniques from *High Performance Spark*, 2nd ed. (SPK021–SPK026)**: the book's main advice for joins,
+partition-level work and aggregations, turned into checks. Before/after examples:
+[examples/high_performance_spark.py](examples/high_performance_spark.py).
+
+| Code | Detects | Suggestion |
+|---|---|---|
+| SPK021 | join condition with no equality (only ranges, a UDF or `contains`): nested-loop / cartesian join | join on an equal key (or a bucket like the date) and keep your condition as an extra filter |
+| SPK022 | `a.join(b, "k").groupBy("k").agg(...)` | aggregate first, then join one row per key: `a.groupBy("k").agg(...).join(b, "k")` |
+| SPK023 | `mapPartitions` / `mapInPandas` function that turns the partition into a list (`list(it)`, `sorted(it)`, list comprehension, append loop) | a generator: process one record or batch at a time and `yield` |
+| SPK024 | connection, client, HTTP request or model loaded inside a UDF, `rdd.map` or `foreach` | set it up once per partition (`mapPartitions` / `foreachPartition`) or once per task with an `Iterator[pd.Series]` pandas UDF |
+| SPK025 | `reduceByKey` / `aggregateByKey` / `combineByKey` / `foldByKey` that append to a list (groupByKey in disguise) | a fixed-size value per key (count, sum, max, top N) |
+| SPK026 | `spark.sql(f"...")`, `.format()`, `%` or `+` building the query | parameter markers `:name` with `args={...}`; table names via `IDENTIFIER(:name)` |
 
 SPK001 (`collect`), SPK002 (`toPandas`), SPK007 (`coalesce(1)`), SPK008 (window without partition), SPK009 (cross
 join), SPK010 (`groupByKey`) and SPK011 (cache never released) are memory risks too.

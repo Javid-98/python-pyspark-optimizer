@@ -52,7 +52,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - run: python -m pip install pytest "pyspark>=3.5,<5"
+      - run: python -m pip install pytest "pyspark>=3.5,<5" pandas pyarrow
       - run: python -m pytest -q tests/test_spark_equivalence.py
 
   vscode-extension:

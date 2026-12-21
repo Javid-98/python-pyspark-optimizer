@@ -16,6 +16,7 @@ import re
 from dataclasses import dataclass
 
 from .models import Edit, Finding, Severity
+from .spark_practices import PracticesMixin
 from .udf_translate import Untranslatable, placeholder, return_type, str_literal, translate_udf
 
 
@@ -100,6 +101,31 @@ RULES: dict[str, Rule] = {r.code: r for r in [
          "Partitions that don't fit in memory are dropped and recomputed on every use, adding memory "
          "pressure and repeated work.",
          "Use StorageLevel.MEMORY_AND_DISK (what DataFrame.cache() uses) so overflow spills to disk."),
+    # -- techniques from High Performance Spark (2nd ed.) -------------------------------------
+    Rule("SPK021", Severity.WARNING, "Join condition without an equality",
+         "With no `a.key == b.key` part (only a UDF, range or regex), Spark can't hash or sort both sides by key; "
+         "it falls back to a nested-loop or cartesian join that compares every row with every row.",
+         "Add an equality on a shared key (or a bucket such as the date) and keep your condition as an extra filter."),
+    Rule("SPK022", Severity.INFO, "Aggregation right after a join on the same key",
+         "The join shuffles every row before the aggregation shrinks them; joins are among the most expensive "
+         "operations, so shrink the data first.",
+         "Aggregate the side the aggregates come from, then join the smaller result."),
+    Rule("SPK023", Severity.WARNING, "Whole partition loaded into memory",
+         "Turning the partition iterator into a list (list(), sorted(), a list comprehension, append in a loop) "
+         "holds the entire partition in memory at once and stops Spark from spilling.",
+         "Process one record (or one Arrow batch) at a time and yield results: an iterator-to-iterator function."),
+    Rule("SPK024", Severity.WARNING, "Expensive setup for every record",
+         "Connections, clients and models created inside a UDF, map or foreach are rebuilt for every row.",
+         "Create them once per partition (mapPartitions / foreachPartition) or once per task with an "
+         "Iterator[pd.Series] pandas UDF."),
+    Rule("SPK025", Severity.WARNING, "Key aggregation that builds a growing list",
+         "reduceByKey / aggregateByKey / combineByKey are only safer than groupByKey when the combined value stays "
+         "small. Appending to a list keeps every value of a key in one task: the same OOM as groupByKey.",
+         "Reduce to a fixed-size value (count, sum, max, top N), or keep the values unaggregated."),
+    Rule("SPK026", Severity.INFO, "SQL built with string formatting",
+         "Values pasted into SQL text break on quotes, allow SQL injection, and make every query text different.",
+         "Use parameter markers: spark.sql(\"... WHERE id = :id\", args={\"id\": value}) (Spark 3.4+); "
+         "table names through IDENTIFIER(:name) (Spark 3.5+)."),
 ]}
 
 # collect_list-like aggregates that keep every value of a group
@@ -352,7 +378,7 @@ class Ctx:
 # Expression-level rules
 # ----------------------------------------------------------------------------------------
 
-class _SparkVisitor(ast.NodeVisitor):
+class _SparkVisitor(PracticesMixin, ast.NodeVisitor):
     def __init__(self, ctx: Ctx):
         self.ctx = ctx
         self.path = ctx.path
@@ -367,6 +393,9 @@ class _SparkVisitor(ast.NodeVisitor):
             if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name)
             and isinstance(call_chain(n.value)[0], ast.Name) and call_chain(n.value)[0].id == "Window"}
         self._loops: list[ast.AST] = []
+        self._functions: dict[str, ast.AST] = {
+            n.name: n for n in ast.walk(ctx.tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
+        self._setup_reported: set[int] = set()
 
     def add(self, code: str, node: ast.AST, detail: str = "", *, snippet: str = "",
             edits: list[Edit] | None = None, note: str = "") -> None:
@@ -485,7 +514,15 @@ class _SparkVisitor(ast.NodeVisitor):
             name = target.attr if isinstance(target, ast.Attribute) else getattr(target, "id", None)
             if name == "udf":
                 self._udf_finding(dec, node.name)
+            if name in {"udf", "pandas_udf"} and not self._iterator_udf(node):
+                self._report_setup(node, name)
         self.generic_visit(node)
+
+    @staticmethod
+    def _iterator_udf(fn: ast.FunctionDef) -> bool:
+        """pandas UDFs taking Iterator[...] already run their setup once per task."""
+        ann = fn.args.args[0].annotation if fn.args.args else None
+        return ann is not None and "Iterator" in ast.unparse(ann)
 
     visit_AsyncFunctionDef = visit_FunctionDef
 
@@ -582,6 +619,7 @@ class _SparkVisitor(ast.NodeVisitor):
 
         if id(node) not in self._reported:
             self._memory_rules(node, name, is_method, recv, chain)
+        self._practice_rules(node, name, is_method, recv, chain)   # separate rules: always checked
         if outermost:
             self._chain_rules(node, root, chain)
         self.generic_visit(node)
@@ -589,7 +627,8 @@ class _SparkVisitor(ast.NodeVisitor):
     # -- memory / OOM -----------------------------------------------------------
     def _memory_rules(self, node: ast.Call, name: str | None, is_method: bool, recv: str, chain: list[str]) -> None:
         c = self.ctx
-        if name in UNBOUNDED_AGGS and node.args and not self._over_bounded_frame(node):
+        if name in UNBOUNDED_AGGS and node.args and not self._over_bounded_frame(node) \
+                and not self._capped_per_group(node):
             self._unbounded_agg(node, name)
         elif name == "broadcast" and is_method and node.args and self._broadcasts_driver_data(node):
             arg = node.args[0]
@@ -638,6 +677,14 @@ class _SparkVisitor(ast.NodeVisitor):
                 return all(isinstance(_const(a), int) for a in n.args)  # Window.unbounded* are attributes
         return False
 
+    def _capped_per_group(self, node: ast.Call) -> bool:
+        """The grouped DataFrame already keeps the top N rows per group: row_number() ... filter/where."""
+        g = self._group_call(node)
+        if g is None:
+            return False
+        calls = [n for n in ast.walk(g.func.value) if isinstance(n, ast.Call)]
+        return any(_method(n) == "row_number" for n in calls) and any(_method(n) in {"filter", "where"} for n in calls)
+
     def _unbounded_agg(self, node: ast.Call, name: str) -> None:
         c = self.ctx
         col = c.seg(node.args[0])
@@ -654,6 +701,10 @@ class _SparkVisitor(ast.NodeVisitor):
             snippet = (f"# check the largest groups first; cap them (top N per group) before {name}:\n"
                        f"w = Window.partitionBy(<keys>).orderBy(<order col>)\n"
                        f"df.withColumn(\"rn\", {c.F}.row_number().over(w)).filter(\"rn <= 100\")")
+        parent = c.parents.get(node)
+        if isinstance(parent, ast.Call) and _method(parent) == "slice":
+            snippet = (f"# slice() does not shrink the aggregation: Spark still builds the full {name} first\n"
+                       + snippet)
         self.add("SPK015", node, f"{name}({col})" + (f" per {keys}" if keys else ""), snippet=snippet)
 
     def _group_call(self, node: ast.AST) -> ast.Call | None:

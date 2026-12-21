@@ -38,7 +38,11 @@ def spark():
     from pyspark.sql import SparkSession
 
     session = (SparkSession.builder.master("local[2]").appName("sparkcheck-equivalence")
-               .config("spark.ui.enabled", "false").config("spark.sql.shuffle.partitions", "4").getOrCreate())
+               .config("spark.ui.enabled", "false").config("spark.sql.shuffle.partitions", "4")
+               # Arrow (pandas UDFs) on Spark 3.5 with Java 17+ needs these JVM flags
+               .config("spark.driver.extraJavaOptions", "-Dio.netty.tryReflectionSetAccessible=true "
+                       "--add-opens=java.base/java.nio=ALL-UNNAMED --add-opens=java.base/sun.nio.ch=ALL-UNNAMED")
+               .getOrCreate())
     yield session
     session.stop()
 
@@ -405,3 +409,97 @@ def test_broadcast_join_suggestion_matches_lookup(spark):
     expected = sorted((i, c, lookup[c]) for i, c in [(r.id, r.code) for r in big.collect()])
     joined = sorted(tuple(r) for r in big.join(F.broadcast(codes), on="code").select("id", "code", "name").collect())
     assert joined == expected
+
+
+# --------------------------------------------------------------------------------------
+# Techniques from High Performance Spark (SPK021-SPK026), checked on Spark
+# --------------------------------------------------------------------------------------
+
+def _plan(df) -> str:
+    return df._jdf.queryExecution().executedPlan().toString()
+
+
+def test_non_equi_join_is_nested_loop_and_equality_fixes_it(spark):
+    """SPK021: without an equality Spark can only compare every row with every row."""
+    events = spark.createDataFrame([(1, 5), (1, 15), (2, 7)], "user INT, ts INT")
+    sess = spark.createDataFrame([(1, 0, 10), (1, 10, 20), (2, 0, 10)], "user INT, s INT, e INT")
+    old = spark.conf.get("spark.sql.autoBroadcastJoinThreshold")
+    spark.conf.set("spark.sql.autoBroadcastJoinThreshold", "-1")   # as with tables too big to broadcast
+    try:
+        assert finding("out = events.join(sess, (events.ts >= sess.s) & (events.ts < sess.e))", "SPK021")
+        slow = events.join(sess, (events.ts >= sess.s) & (events.ts < sess.e))
+        fast = events.join(sess, (events.user == sess.user) & (events.ts >= sess.s) & (events.ts < sess.e))
+        assert "NestedLoopJoin" in _plan(slow) or "CartesianProduct" in _plan(slow)
+        assert "SortMergeJoin" in _plan(fast) or "ShuffledHashJoin" in _plan(fast)
+        # the equality is only right when rows must share the key, as in this data
+        assert sorted(map(tuple, fast.select("ts", "s").collect())) == sorted(
+            (r.ts, r.s) for r in slow.collect() if r[0] == r[2])
+    finally:
+        spark.conf.set("spark.sql.autoBroadcastJoinThreshold", old)
+
+
+def test_aggregate_before_join_suggestion(spark):
+    """SPK022: the suggested query gives the same result when the right side has one row per key."""
+    events = spark.createDataFrame([(1, 5.0), (1, 7.0), (2, 1.0), (3, 2.0)], "user_id INT, amount DOUBLE")
+    users = spark.createDataFrame([(1, "AZ"), (2, "DE")], "user_id INT, country STRING")
+    code = "out = events.join(users, 'user_id').groupBy('user_id').agg(F.sum('amount'))"
+    suggested = finding(code, "SPK022").code.splitlines()[-1]
+    ns = {"events": events, "users": users, "F": __import__("pyspark.sql.functions", fromlist=["x"])}
+    before = sorted(tuple(r) for r in eval(code.split("= ", 1)[1], ns).collect())  # noqa: S307
+    after = sorted(tuple(r)[:2] for r in eval(suggested, ns).select("user_id", "sum(amount)").collect())  # noqa: S307
+    assert before == after
+
+
+def test_generator_partition_function_suggestion(spark):
+    """SPK023: the generator version returns the same records."""
+    code = "def f(it):\n    return [x * 2 for x in it]\nout = rdd.mapPartitions(f).collect()\n"
+    original, fixed = rewrite(code, "SPK023")
+    rdd = spark.sparkContext.parallelize(range(100), 4)
+    assert "(x * 2 for x in it)" in fixed
+    assert run(original, spark, rdd=rdd) == run(fixed, spark, rdd=rdd)
+
+
+def test_iterator_pandas_udf_runs_setup_once_per_task(spark):
+    """SPK024: an Iterator[pd.Series] pandas UDF gives the same values with one setup per task."""
+    pd = pytest.importorskip("pandas")
+    pytest.importorskip("pyarrow")
+    from typing import Iterator
+
+    from pyspark.sql.functions import pandas_udf, udf
+
+    @udf("double")
+    def per_row(x):
+        rate = {"k": 1.5}          # stands in for an expensive load
+        return x * rate["k"]
+
+    def per_task(batches):
+        rate = {"k": 1.5}          # built once for all batches of the task
+        for s in batches:
+            yield s * rate["k"]
+
+    # real annotation objects: this module uses `from __future__ import annotations` (string hints)
+    per_task.__annotations__ = {"batches": Iterator[pd.Series], "return": Iterator[pd.Series]}
+    per_task = pandas_udf("double")(per_task)
+
+    df = spark.range(1000).selectExpr("CAST(id AS DOUBLE) AS x")
+    try:
+        batched = [r[0] for r in df.select(per_task("x")).collect()]
+    except Exception as e:  # Arrow on a JVM newer than this Spark supports (e.g. Spark 3.5 on Java 22)
+        if "DirectByteBuffer" in str(e) or "sun.misc.Unsafe" in str(e):
+            pytest.skip("Arrow can't run on this JVM; CI checks it on Java 17")
+        raise
+    assert [r[0] for r in df.select(per_row("x")).collect()] == batched
+
+
+def test_parameterized_sql_suggestion(spark):
+    """SPK026: the rewrite returns the same rows, and keeps working for values with quotes."""
+    spark.createDataFrame([(1, "AZ"), (2, "Côte d'Ivoire")], "id INT, country STRING") \
+        .createOrReplaceTempView("hps_users")
+    code = "out = spark.sql(f\"SELECT id FROM {table} WHERE country = '{country}' AND id >= {low}\").collect()\n"
+    original, fixed = rewrite(code, "SPK026")
+    assert "IDENTIFIER(:table)" in fixed and ":country" in fixed and ":low" in fixed
+    values = {"table": "hps_users", "low": 1}
+    assert run(original, spark, country="AZ", **values) == run(fixed, spark, country="AZ", **values)
+    assert [r.id for r in run(fixed, spark, country="Côte d'Ivoire", **values)] == [2]
+    with pytest.raises(Exception):  # the original breaks on the quote
+        run(original, spark, country="Côte d'Ivoire", **values)
