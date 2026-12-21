@@ -5,7 +5,9 @@
  */
 "use strict";
 
-const ext = globalThis.browser ?? globalThis.chrome;
+// popup.html loads this file and popup.js as classic scripts that share one global scope: names
+// declared here must not clash with popup.js (it declares `ext`).
+const analyzerExt = globalThis.browser ?? globalThis.chrome;
 let analyzerPromise = null;
 
 function getAnalyzer() {
@@ -14,14 +16,14 @@ function getAnalyzer() {
 }
 
 async function readText(path) {
-  const res = await fetch(ext.runtime.getURL(path));
+  const res = await fetch(analyzerExt.runtime.getURL(path));
   if (!res.ok) throw new Error(`missing extension file ${path}`);
   return res.text();
 }
 
 async function createAnalyzer() {
   // loadPyodide is defined by pyodide/pyodide.js, loaded by popup.html
-  const pyodide = await loadPyodide({ indexURL: ext.runtime.getURL("pyodide/") });
+  const pyodide = await loadPyodide({ indexURL: analyzerExt.runtime.getURL("pyodide/") });
   const files = JSON.parse(await readText("py/files.json"));
   pyodide.FS.mkdirTree("/sparkcheck/sparkcheck");
   for (const name of files) {
