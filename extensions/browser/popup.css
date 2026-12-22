@@ -58,5 +58,17 @@ pre .del { background: var(--del-bg); color: var(--del-fg); }
   position: absolute; top: 4px; right: 4px; font-size: 11px; padding: 2px 6px; cursor: pointer;
   border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--muted);
 }
+.measure-wrap { margin-top: 8px; }
+.measure {
+  font: inherit; font-size: 12px; font-weight: 600; padding: 4px 10px; cursor: pointer; color: var(--fg);
+  border: 1px solid var(--line); border-radius: 6px; background: var(--hover);
+}
+.measure:hover { border-color: var(--info); }
+.todo, .no-measure { color: var(--muted); font-size: 12px; }
+.todo { margin-left: 8px; }
+.no-measure { margin: 8px 0 0; }
+.steps { margin-top: 8px; color: var(--muted); font-size: 12px; }
+.steps p { margin: 0 0 6px; }
+.steps pre { padding-right: 56px; }
 .empty { margin: 16px 12px; color: var(--muted); }
 footer { padding: 8px 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; }

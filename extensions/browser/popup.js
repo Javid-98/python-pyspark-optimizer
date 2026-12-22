@@ -59,6 +59,40 @@ function codeBlock(finding) {
   return el("div", { class: "code-wrap" }, pre, copy);
 }
 
+function copyButton(label, text, props = {}) {
+  const button = el("button", { type: "button", ...props }, label);
+  button.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      button.textContent = "Copied";
+    } catch (e) {
+      button.textContent = "Couldn't copy";
+    }
+    setTimeout(() => (button.textContent = label), 1500);
+  });
+  return button;
+}
+
+/* The extension can't run Spark: it copies a cell that measures both versions in the user's own session. */
+function measureBlock(finding, install) {
+  if (!finding.measure) {
+    return finding.measure_reason
+      ? el("p", { class: "no-measure" }, "Can't be measured: ", finding.measure_reason) : null;
+  }
+  const todo = finding.measure_todo;
+  const steps = el("div", { class: "steps" },
+    el("p", {}, "Cell copied. Paste it into a new cell",
+      todo ? `, replace the ${todo === 1 ? "part" : `${todo} parts`} marked FILL IN, and run it. ` : " and run it. ",
+      "The result appears below it. Both versions run several times on your data, on a 10% sample when possible."),
+    el("p", {}, "First time in this notebook? Run this in its own cell before it:"),
+    el("div", { class: "code-wrap" }, el("pre", {}, install), copyButton("Copy", install, { class: "copy" })));
+  steps.hidden = true;
+  const button = copyButton("Measure on my data", finding.measure, { class: "measure" });
+  button.addEventListener("click", () => (steps.hidden = false));
+  return el("div", { class: "measure-wrap" }, button,
+    todo ? el("span", { class: "todo" }, todo === 1 ? "1 part to fill in" : `${todo} parts to fill in`) : null, steps);
+}
+
 function lineLink(cell, line) {
   const link = el("button", { class: "where", title: "Show this line in the notebook" }, `line ${line}`);
   link.addEventListener("click", (e) => {
@@ -104,7 +138,8 @@ function render(result, page) {
           lineLink(cell, f.line)),
         el("div", { class: "body" },
           f.suggestion ? el("p", { class: "how" }, f.suggestion) : null,
-          codeBlock(f))));
+          codeBlock(f),
+          measureBlock(f, result.install))));
     }
     results.append(box);
   }

@@ -85,7 +85,7 @@ The programs aren't code-signed yet, so the first run may be blocked:
 **Option B: pipx** (Python 3.10+). This installs the `sparkcheck` command in its own environment:
 
 ```bash
-pipx install git+https://github.com/Javid-98/python-pyspark-optimizer.git@v0.2.3
+pipx install git+https://github.com/Javid-98/python-pyspark-optimizer.git@v0.3.0
 ```
 
 If you don't have pipx: `python3 -m pip install --user pipx && python3 -m pipx ensurepath`
@@ -94,10 +94,10 @@ If you don't have pipx: `python3 -m pip install --user pipx && python3 -m pipx e
 **Option C: pip, into the current environment** (a virtualenv, or a conda or Databricks environment):
 
 ```bash
-python3 -m pip install git+https://github.com/Javid-98/python-pyspark-optimizer.git@v0.2.3
+python3 -m pip install git+https://github.com/Javid-98/python-pyspark-optimizer.git@v0.3.0
 ```
 
-On Windows, use `py -m pip ...`. On a Databricks cluster, run `%pip install git+https://github.com/Javid-98/python-pyspark-optimizer.git@v0.2.3` in a notebook
+On Windows, use `py -m pip ...`. On a Databricks cluster, run `%pip install git+https://github.com/Javid-98/python-pyspark-optimizer.git@v0.3.0` in a notebook
 cell. You can also `pip install` the `.whl` file from the release.
 
 **Use it:**
@@ -153,7 +153,7 @@ currently tested and working with Jupyter (Notebook and JupyterLab), Databricks 
 
 1. Download `sparkcheck-<version>.vsix` from the [latest release](https://github.com/Javid-98/python-pyspark-optimizer/releases/latest).
 2. In VS Code, open the Extensions view, then the `…` menu at its top, choose **Install from VSIX…** and pick
-   the file. From a terminal you can instead run `code --install-extension sparkcheck-0.2.3.vsix`.
+   the file. From a terminal you can instead run `code --install-extension sparkcheck-0.3.0.vsix`.
 3. Open a `.py` file or notebook that uses PySpark.
 
 Findings appear as underlines in `.py` files and notebooks. Hover one for the suggestion, or use the light bulb
@@ -168,12 +168,12 @@ sparkcheck is bundled. Set `sparkcheck.pythonPath` to choose another interpreter
 # .pre-commit-config.yaml
 repos:
   - repo: https://github.com/Javid-98/python-pyspark-optimizer
-    rev: v0.2.3
+    rev: v0.3.0
     hooks:
       - id: sparkcheck
 ```
 
-In GitHub Actions or any other CI, run `pip install git+https://github.com/Javid-98/python-pyspark-optimizer.git@v0.2.3` and then `sparkcheck check . --fail-on warning`.
+In GitHub Actions or any other CI, run `pip install git+https://github.com/Javid-98/python-pyspark-optimizer.git@v0.3.0` and then `sparkcheck check . --fail-on warning`.
 
 ### Updating to a new release
 
@@ -183,8 +183,8 @@ appears on the [releases page](https://github.com/Javid-98/python-pyspark-optimi
 | Tool | How to update | Check the version |
 |---|---|---|
 | CLI binary | download the new file from the latest release and replace the old one (same name, same place); on macOS run the `xattr` step again | `sparkcheck --version` |
-| pipx | `pipx install --force git+https://github.com/Javid-98/python-pyspark-optimizer.git@v0.2.3` | `sparkcheck --version` |
-| pip | `python3 -m pip install --upgrade git+https://github.com/Javid-98/python-pyspark-optimizer.git@v0.2.3`, or the new `.whl` | `sparkcheck --version` |
+| pipx | `pipx install --force git+https://github.com/Javid-98/python-pyspark-optimizer.git@v0.3.0` | `sparkcheck --version` |
+| pip | `python3 -m pip install --upgrade git+https://github.com/Javid-98/python-pyspark-optimizer.git@v0.3.0`, or the new `.whl` | `sparkcheck --version` |
 | Chrome / Edge / Brave | unzip the new zip **over the same folder**, then click ↻ on the extension's card in `chrome://extensions` | the version on that card |
 | Firefox | remove the old temporary add-on and load the new zip (temporary add-ons are removed on restart anyway) | `about:debugging` |
 | VS Code | **Install from VSIX…** with the new `.vsix`; it replaces the old version, then reload the window | Extensions view → sparkcheck |
@@ -301,6 +301,65 @@ list, and linear `index/count/remove` in loops.
 **Complexity (CPX)**: cognitive > 15, cyclomatic > 10, nesting > 4, parameters > 6, length > 80 lines.
 All limits are configurable (`--max-cognitive` etc.). Grades A–F come from cognitive complexity.
 
+## Measure the impact on your own data
+
+A suggestion is only useful if it helps **your** job. In the browser extension, expand a suggestion and click
+**Measure on my data**. This copies a cell; paste it into your notebook and run it. The first time, also run
+the `%pip install` line shown under the button. A result card appears below the cell:
+
+```text
+sparkcheck SPK013 (cell 2, line 1): Confirmed
+  2.5 times faster with the same results.
+                                    original           suggested
+  Time (median)                       4.08 s              1.66 s  -59%
+  Shuffle                           485.7 MB                 0 B  -100%
+  [ok] Same result: 9,554,778 rows, 19 columns
+```
+
+(NYC yellow taxi trips, January to March 2024, on a laptop.)
+
+It works for any rule. The cell holds your own code twice, as it is and with the suggestion applied:
+- **Ready to run** when sparkcheck can write the whole change.
+- **Parts marked `FILL IN`** when only you know something, such as the join key. Nothing runs until you replace them.
+- **No button, with the reason shown**, when there is nothing to time: readability hints (CPX rules) and settings
+  that are fixed when Spark starts.
+
+**What it checks**
+- **Same answer**: for DataFrames, columns, types and every row, in any order. RDDs, pandas data, lists and plain
+  values are compared too. Decimals may differ by rounding. Anything that can't be compared is listed on the card.
+- **Join keys** (SPK022): duplicates, nulls and skew. Duplicates on the joined side can make the rewrite wrong.
+- **Speed**: 3 timed runs of each version in alternating order, after an untimed run of both. Shuffle, disk spill,
+  data read, memory and data sent to the driver come from Spark. Databricks serverless and Spark Connect hide
+  those, so only time is shown.
+
+| Verdict | Meaning | In the false positive rate? |
+|---|---|---|
+| Confirmed | Same results, and clearly faster, or much less shuffle or memory. Also when the original runs out of memory and the suggestion doesn't. | Yes |
+| No real gain, Slower | Same results, but it doesn't help here | Yes, as a false positive |
+| Results differ, Suggestion failed | Don't apply it as it is | Yes, as a false positive |
+| Safe to apply | Same results; it protects against running out of memory or unsafe SQL, which timing can't show | No |
+| Changes the result | Different on purpose, such as `collect()` limited to 1,000 rows. Results are not compared. | No |
+| Inconclusive | Too fast, too noisy, no rows, random results, or the original fails | No |
+
+The **false positive rate** is the share of measured suggestions that were not confirmed. It covers this notebook
+session only and restarts with it; `sparkcheck.measure_summary()` prints it. It can't show problems sparkcheck *missed*.
+
+**Good to know**
+- Each version runs 4 times, which costs compute. Cells start with `sample=0.1` (10% of the main DataFrame) when
+  possible; set `sample=None` for all of it. A sample can understate the gain.
+- `df.write...` is replaced by a dry run that computes everything and stores nothing. Other code that changes data
+  (`foreach`, `INSERT`, `to_csv`...) gets a `FILL IN` marker. sparkcheck can't see inside functions you import, so
+  read the cell before running it.
+- Measuring runs inside your own Spark session. Its caches and settings are cleaned up after each run, and nothing
+  is saved or sent anywhere.
+
+You can also compare any two versions yourself:
+
+```python
+import sparkcheck
+sparkcheck.measure(lambda: slow_version(), lambda: fast_version())
+```
+
 ## Controls
 
 - `# sparkcheck: ignore` or `# sparkcheck: ignore[SPK001,PERF003]` at the end of a line silences findings on that line.
@@ -314,6 +373,8 @@ All limits are configurable (`--max-cognitive` etc.). Grades A–F come from cog
 sparkcheck gives **suggestions only**. It never edits your files or notebooks.
 
 - **CLI**: no network code at all. Python standard library only.
+- **Measuring** ([above](#measure-the-impact-on-your-own-data)) is the only part that runs your code. It happens in
+  your own notebook session, and only when you run the cell.
 - **Browser extensions**: the analyzer is Python compiled to WebAssembly
   ([Pyodide](https://pyodide.org)) and is **bundled inside the extension**. Nothing is fetched at
   runtime. The extension's content security policy has `connect-src 'self'`, so the browser itself

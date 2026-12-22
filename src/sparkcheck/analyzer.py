@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 
 from .complexity import ComplexityConfig, analyze_complexity
 from .edits import preview
+from .measure_block import attach
 from .models import FileReport, Finding, Severity
 from .source import SourceUnit, is_suppressed, load, suppressions
 from .spark_rules import analyze_spark, looks_like_spark
@@ -54,6 +55,8 @@ def analyze_source(unit: SourceUnit, opts: Options) -> FileReport:
     for f in kept:
         if f.edits:
             f.diff = preview(unit.text, f.edits)
+
+    attach(tree, unit.text, kept, unit.locate)
 
     # map combined notebook lines back to (cell, line)
     if unit.cell_map:

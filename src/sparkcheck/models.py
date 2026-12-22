@@ -43,11 +43,15 @@ class Finding:
     code: str = ""  # suggested code, built from the analyzed source
     edits: list[Edit] = field(default_factory=list)  # internal: what `diff` is rendered from
     diff: str = ""  # suggested change as -/+ lines
+    trial: dict = field(default_factory=dict)  # hints for measuring: edits, lines, changes, conf... (measure_block.py)
+    measure: dict | None = None  # what the "measure on my data" cell is rendered from, or why there is none
 
     def to_dict(self) -> dict:
         d = asdict(self)
         d["severity"] = self.severity.value
         d.pop("edits")
+        d.pop("trial")
+        d.pop("measure")
         return d
 
 

@@ -23,8 +23,8 @@ PKG = ROOT / "src" / "sparkcheck"
 DIST = ROOT / "dist"
 PYODIDE = ROOT / "vendor" / "pyodide"
 PYODIDE_FILES = ["pyodide.js", "pyodide.asm.js", "pyodide.asm.wasm", "python_stdlib.zip", "pyodide-lock.json"]
-# Modules the browser extension does not need (terminal, git and process code)
-SKIP_MODULES = {"cli.py", "hotspots.py", "console.py", "report.py", "__main__.py"}
+# Modules the browser extension does not need (terminal, git and process code, measuring in Spark)
+SKIP_MODULES = {"impact.py", "cli.py", "hotspots.py", "console.py", "report.py", "__main__.py"}
 
 
 def version() -> str:

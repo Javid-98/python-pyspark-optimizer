@@ -15,6 +15,8 @@ import ast
 import re
 from dataclasses import dataclass
 
+from . import measure_cell
+from .measure_block import _todo as todo
 from .models import Edit, Finding, Severity
 from .spark_practices import PracticesMixin
 from .udf_translate import Untranslatable, placeholder, return_type, str_literal, translate_udf
@@ -194,6 +196,14 @@ def config_problem(key: str, value: object, runtime: bool) -> tuple[str, str | N
                     "(fine only for small data)",
                     "200", "the default; adaptive execution merges small partitions automatically")
     return None
+
+
+def conf_trial(key: str, old: object, new: str | None) -> dict:
+    if new is None or not key.startswith("spark.sql."):
+        return {"reason": "This setting is fixed when Spark starts, so both values can't be compared in one session."}
+    return {"before_conf": {key: str(old).lower() if isinstance(old, bool) else str(old)}, "after_conf": {key: new},
+            "workload": "a DataFrame from your notebook that joins or aggregates, for example the final result"}
+
 
 ACTIONS = {"count", "collect", "show", "take", "first", "toPandas", "foreach", "foreachPartition", "toLocalIterator"}
 WRITE_TERMINALS = {"save", "saveAsTable", "insertInto", "parquet", "csv", "json", "orc", "text", "jdbc", "start", "toTable"}
@@ -398,14 +408,15 @@ class _SparkVisitor(PracticesMixin, ast.NodeVisitor):
         self._setup_reported: set[int] = set()
 
     def add(self, code: str, node: ast.AST, detail: str = "", *, snippet: str = "",
-            edits: list[Edit] | None = None, note: str = "") -> None:
+            edits: list[Edit] | None = None, note: str = "", measure: dict | None = None,
+            trial: dict | None = None) -> None:
         rule = RULES[code]
         msg = rule.title + (f": {detail}" if detail else "")
         edits = [e for e in (edits or []) if e is not None]
         advice = f"{rule.fix} Note: {note}" if note else rule.fix
         self.findings.append(Finding(code, rule.severity, self.path, getattr(node, "lineno", 1),
                                      getattr(node, "col_offset", 0), msg, advice, code=snippet,
-                                     edits=edits))
+                                     edits=edits, measure=measure, trial=trial or {}))
 
     def _assigned_name(self, node: ast.AST) -> str | None:
         stmt = self.ctx.stmt_of(node)
@@ -481,7 +492,8 @@ class _SparkVisitor(PracticesMixin, ast.NodeVisitor):
         parent = self.ctx.parents.get(node)
         if not empty and isinstance(parent, (ast.BinOp, ast.Compare, ast.Attribute, ast.Subscript, ast.Call)):
             new = f"({new})"
-        self.add("SPK005", node, snippet=new, edits=[self.ctx.replace(node, new)])
+        self.add("SPK005", node, snippet=new, edits=[self.ctx.replace(node, new)],
+                 measure=measure_cell.from_text(self.ctx, node, new))
 
     def visit_Compare(self, node: ast.Compare) -> None:
         if len(node.ops) == 1:
@@ -547,8 +559,9 @@ class _SparkVisitor(PracticesMixin, ast.NodeVisitor):
             lines.append(f"{name}(...) -> {generic}")
         if edits:
             edits.append(c.import_functions_edit())
+        cells = (measure_cell.from_edits(c, measure_cell.dataframe_expr(c, call), edits) for call in info.calls)
         self.add("SPK003", node, f"{name}() can be replaced by built-in functions", note="; ".join(info.notes),
-                 snippet="\n".join(lines), edits=edits)
+                 snippet="\n".join(lines), edits=edits, measure=next((m for m in cells if m), None))
 
     def _as_column(self, arg: ast.AST) -> str:
         if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
@@ -571,7 +584,9 @@ class _SparkVisitor(PracticesMixin, ast.NodeVisitor):
         elif name == "collect" and is_method and not node.args:
             target = self._assigned_name(node) or "rows"
             self.add("SPK001", node, snippet=(f"{target} = {recv}.limit(1000).collect()   # or {recv}.take(1000)\n"
-                                              f"# or keep it distributed: {recv}.write.parquet(...)"))
+                                              f"# or keep it distributed: {recv}.write.parquet(...)"),
+                     trial={"edits": [c.replace(node, f"{recv}.limit(1000).collect()")],
+                            "changes": "it returns at most 1,000 rows"})
         elif name == "collectAsMap" and is_method and not node.args:
             self.add("SPK001", node, "collectAsMap() builds a dict of every pair on the driver", snippet=(
                 "# keep the lookup distributed: turn both sides into DataFrames and join them\n"
@@ -581,7 +596,10 @@ class _SparkVisitor(PracticesMixin, ast.NodeVisitor):
             target = self._assigned_name(node) or "pdf"
             self.add("SPK002", node, snippet=(
                 'spark.conf.set("spark.sql.execution.arrow.pyspark.enabled", "true")  # 10-100x faster transfer\n'
-                f"{target} = {recv}.limit(100_000).toPandas()   # or aggregate before converting"))
+                f"{target} = {recv}.limit(100_000).toPandas()   # or aggregate before converting"),
+                     trial={"edits": [c.replace(node, f"{recv}.limit(100_000).toPandas()")],
+                            "after_conf": {"spark.sql.execution.arrow.pyspark.enabled": "true"},
+                            "changes": "it returns at most 100,000 rows"})
         elif name == "udf":
             assigned = self._assigned_name(node)
             self._udf_finding(node, assigned, "" if assigned else "udf(...)")
@@ -596,12 +614,15 @@ class _SparkVisitor(PracticesMixin, ast.NodeVisitor):
                 and isinstance(node.args[0], ast.Constant) and node.args[0].value == 1 and type(node.args[0].value) is int:
             self.add("SPK007", node, f"{name}(1)", snippet=(
                 f"{recv}   # drop .{name}(1); to limit file count use .coalesce(<n>) "
-                'or .option("maxRecordsPerFile", 1_000_000)'))
+                'or .option("maxRecordsPerFile", 1_000_000)'),
+                     trial={"edits": [c.replace(node, recv)]})
         elif name == "crossJoin" and is_method and node.args:
             right = c.seg(node.args[0])
             self.add("SPK009", node, snippet=(f"{recv}.join({right}, on=<join condition>, how=\"inner\")\n"
                                               f"# if a cross join is intended and {right} is small:\n"
-                                              f"{recv}.crossJoin({c.F}.broadcast({right}))"))
+                                              f"{recv}.crossJoin({c.F}.broadcast({right}))"),
+                     trial={"edits": [c.replace(node, f"{recv}.join({right}, on={todo('the join key or condition')})")],
+                            "changes": "it returns only matching rows instead of every combination"})
         elif name == "join" and is_method:
             how = next((k.value for k in node.keywords if k.arg == "how"), node.args[2] if len(node.args) > 2 else None)
             if isinstance(how, ast.Constant) and isinstance(how.value, str) and how.value.lower() == "cross":
@@ -612,10 +633,10 @@ class _SparkVisitor(PracticesMixin, ast.NodeVisitor):
         # schema inference: spark.read.csv(path, inferSchema=True) / .option("inferSchema", "true")
         for kw in node.keywords:
             if kw.arg == "inferSchema" and _truthy_option(kw.value):
-                self.add("SPK006", node, snippet=self._schema_snippet(node))
+                self.add("SPK006", node, snippet=self._schema_snippet(node), trial=self._schema_trial(node, kw))
         if name == "option" and len(node.args) == 2 and isinstance(node.args[0], ast.Constant) \
                 and node.args[0].value == "inferSchema" and _truthy_option(node.args[1]):
-            self.add("SPK006", node, snippet=self._schema_snippet(node))
+            self.add("SPK006", node, snippet=self._schema_snippet(node), trial=self._schema_trial(node, None))
 
         if id(node) not in self._reported:
             self._memory_rules(node, name, is_method, recv, chain)
@@ -648,7 +669,8 @@ class _SparkVisitor(PracticesMixin, ast.NodeVisitor):
                     snippet = (f"# {comment}" if value is None else
                                f"{prefix}.{name}({c.lit(key)}, {c.lit(value)})   # {comment}")
                     # report at the key, so several settings in one builder chain stay separate findings
-                    self.add("SPK018", node.args[0], detail, snippet=snippet)
+                    self.add("SPK018", node.args[0], detail, snippet=snippet,
+                             trial=conf_trial(key, _const(node.args[1]), value))
         elif name == "applyInPandas" or (name == "apply" and is_method and "groupBy" in chain):
             keys = self._group_keys(node)
             check = (f"# find the biggest groups before running:\n"
@@ -661,7 +683,8 @@ class _SparkVisitor(PracticesMixin, ast.NodeVisitor):
                 getattr(level, "attr", None) or getattr(level, "id", None))
             if new:
                 repl = f"{c.seg(level.value)}.{new}" if isinstance(level, ast.Attribute) else new
-                self.add("SPK020", node, snippet=f"{recv}.persist({repl})", edits=[c.replace(level, repl)])
+                self.add("SPK020", node, snippet=f"{recv}.persist({repl})", edits=[c.replace(level, repl)],
+                         trial={"lines": self._later_uses(node)})
 
     def _over_bounded_frame(self, node: ast.Call) -> bool:
         """collect_list(x).over(w) where w = ...rowsBetween(-3, 0): at most a few values, not a risk."""
@@ -705,7 +728,13 @@ class _SparkVisitor(PracticesMixin, ast.NodeVisitor):
         if isinstance(parent, ast.Call) and _method(parent) == "slice":
             snippet = (f"# slice() does not shrink the aggregation: Spark still builds the full {name} first\n"
                        + snippet)
-        self.add("SPK015", node, f"{name}({col})" + (f" per {keys}" if keys else ""), snippet=snippet)
+        trial = {}
+        group = self._group_call(node)
+        if group is not None and keys:
+            capped = (f"{df}.withColumn(\"_rn\", {c.F}.row_number().over(Window.partitionBy({keys}).orderBy({col})))"
+                      f".filter(\"_rn <= 100\").drop(\"_rn\")")
+            trial = {"edits": [c.replace(group.func.value, capped)], "changes": "it keeps at most 100 values per group"}
+        self.add("SPK015", node, f"{name}({col})" + (f" per {keys}" if keys else ""), snippet=snippet, trial=trial)
 
     def _group_call(self, node: ast.AST) -> ast.Call | None:
         """The `.groupBy(...)` call feeding the aggregation / apply that contains `node`."""
@@ -776,7 +805,41 @@ class _SparkVisitor(PracticesMixin, ast.NodeVisitor):
         self.add("SPK017", call, f"`{target}` gets one more .{method}() per iteration", snippet=(
             f"{read_hint}{c.seg(stmt)}\n"
             f"if <iteration number> % 10 == 0:   # cut the lineage every 10 iterations\n"
-            f"    {target} = {target}.localCheckpoint()"))
+            f"    {target} = {target}.localCheckpoint()"), trial=self._checkpoint_trial(stmt, target))
+
+    def _checkpoint_trial(self, stmt: ast.Assign, target: str) -> dict:
+        """Cut the lineage every 10 iterations, with a counter of our own."""
+        pad = self.ctx.indent(stmt.lineno)
+        loop = self._loops[-1]
+        outer = self.ctx.indent(loop.lineno)
+        line = stmt.end_lineno + 1
+        after = f"{pad}_step += 1\n{pad}if _step % 10 == 0:\n{pad}    {target} = {target}.localCheckpoint()\n"
+        return {"edits": [Edit(loop.lineno, 0, loop.lineno, 0, f"{outer}_step = 0\n"), Edit(line, 0, line, 0, after)]}
+
+    def _later_uses(self, node: ast.Call) -> list[int]:
+        """Lines after `node` that use the DataFrame it caches."""
+        stmt = self.ctx.stmt_of(node)
+        root, _ = call_chain(node)
+        names = {root.id} if isinstance(root, ast.Name) else set()
+        if isinstance(stmt, ast.Assign):
+            names = {t.id for t in stmt.targets if isinstance(t, ast.Name)}
+        return [s.lineno for s in self.ctx.tree.body if s.lineno > stmt.lineno and any(_uses_name(s, n) for n in names)]
+
+    def _schema_trial(self, node: ast.Call, kw: ast.keyword | None) -> dict:
+        """Read once to learn the schema, then compare reading with and without inference."""
+        c = self.ctx
+        top = node
+        while isinstance(c.parents.get(top), ast.Attribute) and isinstance(c.parents.get(c.parents[top]), ast.Call):
+            top = c.parents[c.parents[top]]
+            if _method(top) in {"csv", "json", "load", "parquet", "table"}:
+                break
+        if _method(top) not in {"csv", "json", "load"}:
+            return {}
+        if kw is not None:
+            edit = Edit(kw.lineno, kw.col_offset, kw.end_lineno, kw.end_col_offset, "schema=_schema")
+        else:
+            edit = c.replace(node, f"{c.seg(node.func.value)}.schema(_schema)")
+        return {"edits": [edit], "setup": f"_schema = ({c.seg(top)}).schema"}
 
     def _schema_snippet(self, node: ast.Call) -> str:
         stmt = self.ctx.stmt_of(node)
@@ -809,7 +872,9 @@ class _SparkVisitor(PracticesMixin, ast.NodeVisitor):
         if isinstance(root, ast.Name) and root.id == "Window" and chain:
             if chain[0] in {"orderBy", "rowsBetween", "rangeBetween"} and "partitionBy" not in chain:
                 whole = c.seg(node)
-                self.add("SPK008", node, snippet=f'Window.partitionBy("<key>"){whole[len("Window"):]}')
+                self.add("SPK008", node, snippet=f'Window.partitionBy("<key>"){whole[len("Window"):]}', trial={
+                    "edits": [c.replace(root, f"Window.partitionBy({todo('the column to partition by')})")],
+                    "changes": "the window now restarts for every key"})
         if "write" in chain or "writeTo" in chain:
             w = chain.index("write") if "write" in chain else chain.index("writeTo")
             sorts = [x for x in [node, *_inner_calls(node)] if isinstance(x, ast.Call)
@@ -993,7 +1058,8 @@ def _scope_rules(body: list[ast.stmt], ctx: Ctx) -> list[Finding]:
         snippet = (f"{name}.unpersist()   # after line {last.end_lineno}, the last use of `{name}`" if last and not escapes
                    else f"# `{name}` is returned: unpersist it in the caller once it is no longer needed")
         findings.append(Finding("SPK011", r11.severity, ctx.path, node.lineno, node.col_offset,
-                                f"{r11.title}: `{name}`", r11.fix, code=snippet, edits=edits))
+                                f"{r11.title}: `{name}`", r11.fix, code=snippet, edits=edits,
+                                trial={"lines": [s.lineno for s in users]}))
 
     for name, calls in actions.items():
         if len(calls) < 2 or name in cached or name == "spark":
@@ -1012,7 +1078,8 @@ def _scope_rules(body: list[ast.stmt], ctx: Ctx) -> list[Finding]:
                 edits = [ctx.insert_before(first_stmt, f"{name}.cache()")]
         findings.append(Finding("SPK012", r12.severity, ctx.path, lines[1], 0,
                                 f"{r12.title}: `{name}` has {len(lines)} actions (lines {', '.join(map(str, lines))})",
-                                r12.fix, code=snippet, edits=edits))
+                                r12.fix, code=snippet, edits=edits,
+                                trial={"lines": [*([prior[-1].lineno] if prior else []), *lines]}))
     return findings
 
 

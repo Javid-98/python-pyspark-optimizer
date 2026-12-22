@@ -2,7 +2,7 @@
   "name": "sparkcheck",
   "displayName": "sparkcheck \u2013 PySpark suggestions",
   "description": "Finds slow PySpark patterns and complex Python in files and notebooks, with suggestions built from your code. Runs locally with your Python; nothing is uploaded.",
-  "version": "0.2.3",
+  "version": "0.3.0",
   "publisher": "sparkcheck",
   "engines": {
     "vscode": "^1.75.0"

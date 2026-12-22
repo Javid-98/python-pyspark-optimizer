@@ -15,11 +15,14 @@ Nothing is written anywhere and no network is used.
 from __future__ import annotations
 
 import json
+import re
 import sys
 
 from . import __version__
 from .analyzer import Options, analyze_source as _analyze_unit
 from .complexity import ComplexityConfig
+from .measure_block import FILL
+from .measure_cell import INSTALL, render
 from .source import SourceUnit, from_cells
 
 
@@ -39,22 +42,32 @@ def _utf16_len(text: str) -> int:
     return len(text.encode("utf-16-le")) // 2
 
 
+def _measure(f, where: str) -> dict:
+    """The cell to paste, how many places the user must fill in first, or why there is no cell."""
+    m = f.measure or {}
+    text = m.get("text") or (render(m, f.rule, where) if "before" in m else None)
+    return {"measure": text, "measure_todo": len(re.findall(rf"todo\(.{FILL}", text)) if text else 0,
+            "measure_reason": m.get("reason", "")}
+
+
 def _result(report, line_text) -> dict:
     findings = []
     for f in report.findings:
         cell = int(f.path.rsplit("#cell", 1)[1]) if "#cell" in f.path else None
         text = line_text(cell, f.line)
+        where = f"cell {cell}, line {f.line}" if cell is not None else f"line {f.line}"
         findings.append({
             "rule": f.rule, "severity": f.severity.value, "cell": cell, "line": f.line,
             "col": _utf16_col(text, f.col), "end_col": max(_utf16_len(text.rstrip()), _utf16_col(text, f.col) + 1),
             "message": f.message, "suggestion": f.suggestion, "code": f.code, "diff": f.diff,
+            **_measure(f, where),
         })
     functions = []
     for m in report.functions:
         cell = int(m.path.rsplit("#cell", 1)[1]) if "#cell" in m.path else None
         functions.append({"name": m.qualname, "cell": cell, "line": m.line, "grade": m.grade,
                           "cognitive": m.cognitive, "cyclomatic": m.cyclomatic, "big_o": m.big_o})
-    return {"version": __version__, "findings": findings, "functions": functions}
+    return {"version": __version__, "findings": findings, "functions": functions, "install": INSTALL}
 
 
 def analyze_cells(cells: list[str], *, path: str = "notebook", labels: list[int] | None = None, **options) -> dict:

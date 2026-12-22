@@ -9,6 +9,9 @@ from __future__ import annotations
 import ast
 import re
 
+from . import measure_cell
+from .measure_block import _todo as todo
+
 # Calls that create something expensive: doing them once per record instead of once per partition
 # or batch is a classic slowdown (connections, clients, model loading).
 SETUP_CALLS = {
@@ -166,7 +169,9 @@ class PracticesMixin:
         self.add("SPK021", node, f"`{c.seg(cond)}` has no equality between the two sides", snippet=(
             f"# join on an equal key first, keep your condition as an extra filter:\n"
             f"{recv}.join({other}, ({left}[\"<key>\"] == {other}[\"<key>\"]) & {extra})\n"
-            f"# time ranges: add a bucket column on both sides (e.g. the date) and use it as <key>"))
+            f"# time ranges: add a bucket column on both sides (e.g. the date) and use it as <key>"),
+            trial={"edits": [c.replace(cond, f"({left}[{todo('a key column of the left side')}] == "
+                                             f"{other}[{todo('the matching column of the right side')}]) & {extra}")]})
 
     # -- SPK022: aggregate right after a join on the same key ---------------------------------
     def _agg_after_join(self, node: ast.Call) -> None:
@@ -190,10 +195,17 @@ class PracticesMixin:
         how = [c.seg(a) for a in join.args[2:]] + [f"{k.arg}={c.seg(k.value)}" for k in join.keywords if k.arg != "on"]
         how_src = "".join(f", {h}" for h in how)
         aggs = ", ".join(c.seg(a) for a in node.args)
-        self.add("SPK022", node, f"{left} is joined, then grouped by the join key", snippet=(
+        # .select(keys): the original result has no other columns from the right side
+        new = f"{left}.groupBy({keys_src}).agg({aggs}).join({right}.select({keys_src}), {on_src}{how_src})"
+        names = [n.id if isinstance(n, ast.Name) else label
+                 for n, label in ((join.func.value, "left side"), (join.args[0], "joined side"))]
+        cell = None
+        if len(set(names)) == 2 and all(isinstance(a, ast.Constant) for a in group.args):
+            cell = measure_cell.from_text(c, node, new, keys=[(names[0], left, keys_src), (names[1], right, keys_src)],
+                                          unique=[names[1]])
+        self.add("SPK022", node, f"{left} is joined, then grouped by the join key", measure=cell, snippet=(
             f"# if the aggregated columns come from `{left}` and `{right}` has one row per key,\n"
-            f"# aggregate first so the join shuffles one row per key instead of every row:\n"
-            f"{left}.groupBy({keys_src}).agg({aggs}).join({right}, {on_src}{how_src})"))
+            f"# aggregate first so the join shuffles one row per key instead of every row:\n{new}"))
 
     # -- SPK023: whole partition materialized ---------------------------------------------------
     def _partition_function(self, node: ast.Call, name: str) -> None:
@@ -273,7 +285,9 @@ class PracticesMixin:
         self.add("SPK025", node, f"{name}() collects every value of a key into one list", snippet=(
             f"# reduce to a fixed-size value per key instead (count, sum, max, top N):\n"
             f"{recv}.mapValues(lambda v: 1).reduceByKey(lambda a, b: a + b)      # count per key\n"
-            f"# or, as a DataFrame, keep at most N values per key with a window (see SPK015)"))
+            f"# or, as a DataFrame, keep at most N values per key with a window (see SPK015)"),
+            trial={"edits": [self.ctx.replace(node, f"{recv}.mapValues(lambda v: 1).reduceByKey(lambda a, b: a + b)")],
+                   "changes": "it returns a count per key instead of the list"})
 
     # -- SPK026: SQL built with string formatting -------------------------------------------------
     def _spark_receiver(self, node: ast.Call) -> bool:
@@ -301,7 +315,10 @@ class PracticesMixin:
         if parameterized:
             text, args = parameterized
             new = f"{c.seg(node.func)}({c.lit(text)}, args={{{', '.join(f'{c.lit(k)}: {v}' for k, v in args)}}})"
-            self.add("SPK026", node, f"query built with an {kind}", snippet=new, edits=[c.replace(node, new)])
+            query = "".join(v.value for v in q.values if isinstance(v, ast.Constant))
+            cell = measure_cell.from_text(c, node, new) if measure_cell.is_read_only_sql(query) else None
+            self.add("SPK026", node, f"query built with an {kind}", snippet=new, edits=[c.replace(node, new)],
+                     measure=cell)
         else:
             self.add("SPK026", node, f"query built with {kind}", snippet=(
                 "spark.sql(\"SELECT * FROM IDENTIFIER(:table) WHERE id = :id\", args={\"table\": table, \"id\": id})\n"
